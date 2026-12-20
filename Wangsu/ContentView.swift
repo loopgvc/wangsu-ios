@@ -3,7 +3,7 @@ import SwiftUI
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261220-2329"
+    static let display = "v1.0.20261220-2330"
 }
 
 struct ContentView: View {
@@ -12,6 +12,8 @@ struct ContentView: View {
     @AppStorage("wangsu.mbps") private var useMbps = false
     @AppStorage("wangsu.showVPN") private var showVPN = true
     @AppStorage("wangsu.interval") private var interval = 1.0
+    @AppStorage("wangsu.islandFontScale") private var islandFontScale = 1.0
+    @AppStorage("wangsu.islandOpacity") private var islandOpacity = 1.0
 
     var body: some View {
         TabView {
@@ -25,10 +27,14 @@ struct ContentView: View {
             fpsMon.start()
             net.refreshInterval = interval
             net.islandMbps = useMbps
+            net.island.fontScale = islandFontScale
+            net.island.opacity = islandOpacity
         }
         .onChange(of: fpsMon.fps) { _, v in net.setFPS(v) }
         .onChange(of: interval) { _, v in net.refreshInterval = v }
         .onChange(of: useMbps) { _, v in net.islandMbps = v }
+        .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork() }
+        .onChange(of: islandOpacity) { _, v in net.island.opacity = v; net.island.refreshArtwork() }
     }
 
     // MARK: 网速页
@@ -206,6 +212,14 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.island.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { Text("数字大小"); Spacer(); Text("\(Int(islandFontScale * 100))%").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $islandFontScale, in: 0.6...1.4, step: 0.05)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { Text("数字透明度"); Spacer(); Text("\(Int(islandOpacity * 100))%").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $islandOpacity, in: 0.3...1.0, step: 0.05)
                     }
                     Button(net.liveActivityOn ? "关闭真装版灵动岛" : "开启真装版灵动岛（Live Activity）") {
                         net.toggleLiveActivity()

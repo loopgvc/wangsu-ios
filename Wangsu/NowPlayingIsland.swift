@@ -14,6 +14,9 @@ final class NowPlayingIsland: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     /// 由 NetworkMonitor 提供最新数值，岛内 1 秒定时器拉取
+    /// 数字大小倍率 / 透明度，设置页滑杆调整并持久化
+    var fontScale: Double = 1.0
+    var opacity: Double = 1.0
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
     private let engine = AVAudioEngine()
@@ -29,6 +32,8 @@ final class NowPlayingIsland: ObservableObject {
     private var cachedArtworkUp: Double = -1
     private var cachedArtworkMbps = false
     private var cachedArtworkHidden = false
+    private var cachedArtworkScale: Double = -1
+    private var cachedArtworkOpacity: Double = -1
     private var lastTitle = ""
     private var lastNetwork = "\u{0}"
 
@@ -159,14 +164,19 @@ final class NowPlayingIsland: ObservableObject {
         let artworkChanged = cachedArtwork == nil
             || hidden != cachedArtworkHidden
             || v.mbps != cachedArtworkMbps
+            || fontScale != cachedArtworkScale
+            || opacity != cachedArtworkOpacity
             || bigChange(v.down, cachedArtworkDown)
             || bigChange(v.up, cachedArtworkUp)
         if artworkChanged {
-            cachedArtwork = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden)
+            cachedArtwork = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden,
+                                         scale: fontScale, opacity: opacity)
             cachedArtworkDown = v.down
             cachedArtworkUp = v.up
             cachedArtworkMbps = v.mbps
             cachedArtworkHidden = hidden
+            cachedArtworkScale = fontScale
+            cachedArtworkOpacity = opacity
         }
         // 歌名、网络、封面都没变就不重复提交，免得系统反复刷新/翻转
         if !artworkChanged && title == lastTitle && v.network == lastNetwork {
@@ -179,9 +189,17 @@ final class NowPlayingIsland: ObservableObject {
         MPNowPlayingInfoCenter.default().playbackState = .playing
     }
 
+    /// 设置改了大小/透明度时立即按新设置重画一次
+    func refreshArtwork() {
+        cachedArtwork = nil
+        lastTitle = ""
+        updateNowPlaying()
+    }
+
     /// 把上下行数字画进封面：左半边上传↑、右半边下载↓，并排显示。
     /// 紧凑态缩略图很小，字必须够大够粗，深底亮字才看得清。
-    private static func artwork(down: Double, up: Double, mbps: Bool, hidden: Bool = false) -> MPMediaItemArtwork {
+    private static func artwork(down: Double, up: Double, mbps: Bool, hidden: Bool = false,
+                                scale: Double = 1.0, opacity: Double = 1.0) -> MPMediaItemArtwork {
         let size = CGSize(width: 400, height: 400)
         func parts(_ bps: Double) -> (value: String, unit: String) {
             // 小于 1KB/s 显示固定占位 --，位置不跳动
@@ -198,29 +216,29 @@ final class NowPlayingIsland: ObservableObject {
             if hidden { return }
 
             // 中间一条 faint 分隔线，分清左右
-            UIColor(white: 1, alpha: 0.18).setFill()
+            UIColor(white: 1, alpha: 0.18 * opacity).setFill()
             ctx.fill(CGRect(x: size.width / 2 - 1, y: 40, width: 2, height: size.height - 80))
 
             func drawHalf(arrow: String, value: String, color: UIColor, centerX: CGFloat) {
                 let halfWidth = size.width / 2
                 // 箭头在上、数字在下，都在自己半边居中
                 let arrowAttrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 110, weight: .heavy),
-                    .foregroundColor: color,
+                    .font: UIFont.systemFont(ofSize: 110 * scale, weight: .heavy),
+                    .foregroundColor: color.withAlphaComponent(opacity),
                 ]
                 let arrowSize = (arrow as NSString).size(withAttributes: arrowAttrs)
                 (arrow as NSString).draw(
                     at: CGPoint(x: centerX - arrowSize.width / 2, y: 55),
                     withAttributes: arrowAttrs)
 
-                var fontSize: CGFloat = 130
+                var fontSize: CGFloat = 130 * scale
                 var attrs: [NSAttributedString.Key: Any] = [:]
                 var ts = CGSize.zero
                 // 数字长了自动缩字，保证塞进自己半边宽度
                 repeat {
                     attrs = [
                         .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy),
-                        .foregroundColor: color,
+                        .foregroundColor: color.withAlphaComponent(opacity),
                     ]
                     ts = (value as NSString).size(withAttributes: attrs)
                     fontSize -= 8
