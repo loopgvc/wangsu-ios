@@ -88,10 +88,10 @@ private struct CompactSpeedView: View {
     }
 }
 struct SpeedLiveActivity: Widget {
-    private func upText(_ state: SpeedActivityAttributes.ContentState) -> String {
+    private static func upText(_ state: SpeedActivityAttributes.ContentState) -> String {
         (!state.hidden && state.displayMode.showUp) ? islandSpeed(state.upBytesPerSec) : ""
     }
-    private func downText(_ state: SpeedActivityAttributes.ContentState) -> String {
+    private static func downText(_ state: SpeedActivityAttributes.ContentState) -> String {
         (!state.hidden && state.displayMode.showDown) ? islandSpeed(state.downBytesPerSec) : ""
     }
     var body: some WidgetConfiguration {
@@ -100,24 +100,24 @@ struct SpeedLiveActivity: Widget {
             HStack(spacing: 16) {
                 VStack(alignment: .leading) {
                     Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
-                    if !upText(context.state).isEmpty && !downText(context.state).isEmpty {
+                    if !Self.upText(context.state).isEmpty && !Self.downText(context.state).isEmpty {
                         // 整组居中
                         HStack(spacing: 16) {
-                            Text(upText(context.state))
+                            Text(Self.upText(context.state))
                                 .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                                 .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
-                            Text(downText(context.state))
+                            Text(Self.downText(context.state))
                                 .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                                 .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
                         }.frame(maxWidth: .infinity, alignment: .center)
-                    } else if !upText(context.state).isEmpty {
+                    } else if !Self.upText(context.state).isEmpty {
                         // 只剩一侧：居中
-                        Text(upText(context.state))
+                        Text(Self.upText(context.state))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                             .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
                             .frame(maxWidth: .infinity, alignment: .center)
-                    } else if !downText(context.state).isEmpty {
-                        Text(downText(context.state))
+                    } else if !Self.downText(context.state).isEmpty {
+                        Text(Self.downText(context.state))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                             .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
                             .frame(maxWidth: .infinity, alignment: .center)
