@@ -92,27 +92,15 @@ struct SpeedLiveActivity: Widget {
             HStack(spacing: 16) {
                 VStack(alignment: .leading) {
                     Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
-                    if !((!context.state.hidden && context.state.displayMode.showUp) ? islandSpeed(context.state.upBytesPerSec) : "").isEmpty && !((!context.state.hidden && context.state.displayMode.showDown) ? islandSpeed(context.state.downBytesPerSec) : "").isEmpty {
-                        // 整组居中
-                        HStack(spacing: 16) {
-                            Text(((!context.state.hidden && context.state.displayMode.showUp) ? islandSpeed(context.state.upBytesPerSec) : ""))
-                                .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                                .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
-                            Text(((!context.state.hidden && context.state.displayMode.showDown) ? islandSpeed(context.state.downBytesPerSec) : ""))
-                                .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                                .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
-                        }.frame(maxWidth: .infinity, alignment: .center)
-                    } else if !((!context.state.hidden && context.state.displayMode.showUp) ? islandSpeed(context.state.upBytesPerSec) : "").isEmpty {
-                        // 只剩一侧：居中
-                        Text(((!context.state.hidden && context.state.displayMode.showUp) ? islandSpeed(context.state.upBytesPerSec) : ""))
+                    if !context.state.hidden && context.state.displayMode.showUp {
+                        Text(islandSpeed(context.state.upBytesPerSec))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                             .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    } else if !((!context.state.hidden && context.state.displayMode.showDown) ? islandSpeed(context.state.downBytesPerSec) : "").isEmpty {
-                        Text(((!context.state.hidden && context.state.displayMode.showDown) ? islandSpeed(context.state.downBytesPerSec) : ""))
+                    }
+                    if !context.state.hidden && context.state.displayMode.showDown {
+                        Text(islandSpeed(context.state.downBytesPerSec))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                             .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
-                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
                 Spacer()
@@ -126,66 +114,31 @@ struct SpeedLiveActivity: Widget {
             .activitySystemActionForegroundColor(.white)
             .transaction { $0.animation = nil }
         } dynamicIsland: { context in
-            // 小于 1K/s 的一侧直接隐藏；只剩一侧时居中显示：
-            // 展开态放中间区，紧凑态把数字拆两半分居摄像头左右，
-            // 两侧都有时保持左上传右下载。
-            let upText = (!context.state.hidden && context.state.displayMode.showUp) ? islandSpeed(context.state.upBytesPerSec) : ""
-            let downText = (!context.state.hidden && context.state.displayMode.showDown) ? islandSpeed(context.state.downBytesPerSec) : ""
-            let singleText = (!upText.isEmpty && downText.isEmpty) ? upText
-                : ((upText.isEmpty && !downText.isEmpty) ? downText : "")
-            let singleColor = !upText.isEmpty && downText.isEmpty
-                ? Color(speedHex: context.state.upColorHex)
-                : Color(speedHex: context.state.downColorHex)
-            let splitAt = singleText.index(singleText.startIndex,
-                                           offsetBy: (singleText.count + 1) / 2)
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    // 整组居中：两侧等宽分居摄像头左右；只剩一侧拆两半居中
-                    if !singleText.isEmpty {
-                        Text(String(singleText[..<splitAt]))
-                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                            .foregroundStyle(singleColor.opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .trailing)
-                    } else {
-                        Text(upText)
-                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                            .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .trailing)
-                    }
+                    Text(!context.state.hidden && context.state.displayMode.showUp ? islandSpeed(context.state.upBytesPerSec) : "")
+                        .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                        .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    if !singleText.isEmpty {
-                        Text(String(singleText[splitAt...]))
-                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                            .foregroundStyle(singleColor.opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .leading)
-                    } else {
-                        Text(downText)
-                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                            .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .leading)
-                    }
+                    Text(!context.state.hidden && context.state.displayMode.showDown ? islandSpeed(context.state.downBytesPerSec) : "")
+                        .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                        .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text("\(context.state.networkName) · \(String(format: "%.0f", context.state.fps)) FPS")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } compactLeading: {
-                if !singleText.isEmpty {
-                    CompactSpeedView(bps: 0, color: singleColor,
-                                     fontScale: context.state.fontScale, opacity: context.state.opacity,
-                                     text: String(singleText[..<splitAt]))
-                } else if !upText.isEmpty {
+                // 紧凑态左边上传：一行 850K/s 无箭头（横屏隐藏/只看下载时不显示）
+                if !context.state.hidden && context.state.displayMode.showUp {
                     CompactSpeedView(bps: context.state.upBytesPerSec,
                                      color: Color(speedHex: context.state.upColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
                 }
             } compactTrailing: {
-                if !singleText.isEmpty {
-                    CompactSpeedView(bps: 0, color: singleColor,
-                                     fontScale: context.state.fontScale, opacity: context.state.opacity,
-                                     text: String(singleText[splitAt...]))
-                } else if !downText.isEmpty {
+                // 紧凑态右边下载：一行 1M/s 无箭头（横屏隐藏/只看上传时不显示）
+                if !context.state.hidden && context.state.displayMode.showDown {
                     CompactSpeedView(bps: context.state.downBytesPerSec,
                                      color: Color(speedHex: context.state.downColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
