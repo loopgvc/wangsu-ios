@@ -24,7 +24,7 @@ final class PiPWindow: NSObject, ObservableObject {
     /// 由 NetworkMonitor 提供最新数值，每秒拉取画一帧
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
-    private let displayLayer = AVSampleBufferDisplayLayer()
+    private var displayLayer = AVSampleBufferDisplayLayer()
     private var controller: AVPictureInPictureController?
     private var hostView: UIView?
     private var timer: Timer?
@@ -49,6 +49,10 @@ final class PiPWindow: NSObject, ObservableObject {
             return
         }
         errorMessage = nil
+        // 每次开启换新图层：旧图层一旦进 failed 状态会一直黑屏
+        displayLayer.flushAndRemoveImage()
+        displayLayer.removeFromSuperlayer()
+        displayLayer = AVSampleBufferDisplayLayer()
         DeviceOrientationMonitor.shared.start()
         attachHostView()
         setupTimebase()
@@ -100,7 +104,7 @@ final class PiPWindow: NSObject, ObservableObject {
         guard let window = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })
                 ?? scenes.first?.windows.first else { return }
         let v = UIView(frame: CGRect(x: 0, y: window.bounds.height - 60, width: 160, height: 50))
-        v.alpha = 0.02
+        v.alpha = 1.0
         v.isUserInteractionEnabled = false
         displayLayer.frame = v.bounds
         displayLayer.videoGravity = .resizeAspect
@@ -138,17 +142,33 @@ final class PiPWindow: NSObject, ObservableObject {
         guard CMVideoFormatDescriptionCreateForImageBuffer(
             allocator: nil, imageBuffer: pixelBuffer, formatDescriptionOut: &format) == noErr,
               let fmt = format else { return }
-        let elapsed = startDate.map { Date().timeIntervalSince($0) } ?? 0
+        // 时间戳必须跟图层 timebase 同一个时钟：用 timebase 当前时间，
+        // 之前用 Date() 算的秒数跟 timebase 对不齐，帧被排到未来/过去一直不显示（黑屏）
+        let now = displayLayer.controlTimebase.map { CMTimebaseGetTime($0) }
+            ?? CMTime(seconds: startDate.map { Date().timeIntervalSince($0) } ?? 0,
+                      preferredTimescale: 600)
         var timing = CMSampleTimingInfo(
             duration: CMTime(seconds: 1, preferredTimescale: 600),
-            presentationTimeStamp: CMTime(seconds: elapsed, preferredTimescale: 600),
+            presentationTimeStamp: now,
             decodeTimeStamp: .invalid)
         var sampleBuffer: CMSampleBuffer?
         guard CMSampleBufferCreateReadyWithImageBuffer(
             allocator: nil, imageBuffer: pixelBuffer, formatDescription: fmt,
             sampleTiming: &timing, sampleBufferOut: &sampleBuffer) == noErr,
               let sb = sampleBuffer else { return }
-        if displayLayer.status == .failed { displayLayer.flush() }
+        // 立即显示，不等时间戳排期（1 帧/秒的直播式画面）
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: true),
+           CFArrayGetCount(attachments) > 0 {
+            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0),
+                                     to: CFMutableDictionary.self)
+            CFDictionarySetValue(dict,
+                                 Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+                                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
+        }
+        if displayLayer.status == .failed {
+            displayLayer.flushAndRemoveImage()
+            setupTimebase()
+        }
         displayLayer.enqueue(sb)
         frameIndex += 1
     }
@@ -158,11 +178,16 @@ final class PiPWindow: NSObject, ObservableObject {
         let attrs: [String: Any] = [
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            // 画中画是系统进程合成，没有 IOSurface 的帧送过去是黑的
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            kCVPixelBufferMetalCompatibilityKey as String: true,
         ]
         var pb: CVPixelBuffer?
         guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA,
                                   attrs as CFDictionary, &pb) == kCVReturnSuccess,
               let pixelBuffer = pb else { return nil }
+        CVBufferSetAttachment(pixelBuffer, kCVImageBufferCGColorSpaceKey,
+                              CGColorSpaceCreateDeviceRGB(), .shouldPropagate)
         let image = renderImage(down: down, up: up, mbps: mbps, hidden: hidden)
         guard let cg = image.cgImage else { return nil }
         CVPixelBufferLockBaseAddress(pixelBuffer, [])
@@ -277,7 +302,10 @@ extension PiPWindow: AVPictureInPictureSampleBufferPlaybackDelegate {
 extension PiPWindow: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController) {
-        Task { @MainActor [weak self] in self?.isOn = true }
+        Task { @MainActor [weak self] in
+            self?.isOn = true
+            self?.enqueueFrame()
+        }
     }
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController) {
