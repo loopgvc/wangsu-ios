@@ -87,10 +87,11 @@ extension Color {
 }
 enum FormatSpeed {
     /// 紧凑网速格式（灵动岛/悬浮窗/小组件/主界面共用，无箭头、无空格）：
-    /// 小于 1K 显示 --；几百 K 整数如 850K/s；M 一位小数去尾零，
-    /// 如 1M/s、1.2M/s、15M/s。用户 2026-12-21 明确要这个样式。
+    /// 小于 1K 直接隐藏（返回空串，不显示 --，用户 2026-12-21 明确要求）；
+    /// 几百 K 整数如 850K/s；M 一位小数去尾零，如 1M/s、1.2M/s、15M/s。
+    /// 调用方拿到空串要整侧不画，只剩一侧时居中显示。
     static func compact(_ bytesPerSec: Double) -> String {
-        if bytesPerSec < 1024 { return "--" }
+        if bytesPerSec < 1024 { return "" }
         let kb = bytesPerSec / 1024
         if kb.rounded() < 1000 { return String(format: "%.0fK/s", kb) }
         let mb = kb / 1024
@@ -103,6 +104,7 @@ enum FormatSpeed {
         return t
     }
     static func speed(_ bytesPerSec: Double, mbps: Bool) -> String {
+        if bytesPerSec < 1024 { return "" }
         if mbps {
             let v = bytesPerSec * 8 / 1_000_000
             return v >= 100 ? String(format: "%.0fMbps", v) : trim(v) + "Mbps"

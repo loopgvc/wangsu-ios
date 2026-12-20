@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0448"
+    static let display = "v1.0.20261221-0502"
 }
 
 struct ContentView: View {
@@ -217,14 +217,14 @@ struct ContentView: View {
             Button {
                 net.startAll()
             } label: {
-                Label(net.allOn ? "灵动岛+悬浮窗已开启" : "一键开启灵动岛+悬浮窗",
+                Label(net.allOn ? "真装版灵动岛已开启" : "一键开启真装版灵动岛",
                       systemImage: "capsule.fill").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent)
             HStack(spacing: 12) {
                 Button {
                     net.toggleIsland()
                 } label: {
-                    Label(net.islandOn ? "关闭灵动岛" : "在灵动岛显示", systemImage: "capsule.fill")
+                    Label(net.islandOn ? "关闭正在播放岛" : "正在播放岛（可选）", systemImage: "capsule.fill")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.bordered)
                 Button {
@@ -240,7 +240,7 @@ struct ContentView: View {
                 Label(net.liveActivityOn ? "关闭真装版灵动岛" : "真装版灵动岛（Live Activity）",
                       systemImage: "capsule").frame(maxWidth: .infinity)
             }.buttonStyle(.bordered)
-            Text("打开软件自动开启（关掉哪个下次就不自动开哪个）。数字如 850K/s、1M/s，无箭头，左上传右下载。灵动岛借正在播放占岛，会跟听歌冲突谁后播谁占；悬浮窗是画中画小窗，可拖动缩放。")
+            Text("默认只开真装版灵动岛，不抢正在播放；正在播放岛和悬浮窗可选，手动开哪个下次就自动开哪个。数字整组居中如 850K/s、1M/s，无箭头，小于 1K/s 直接隐藏。")
                 .font(.caption2).foregroundStyle(.secondary)
             if let err = net.liveActivityError {
                 Text(err).font(.caption).foregroundStyle(.red)
@@ -667,7 +667,7 @@ struct ContentView: View {
                     Toggle("显示 VPN/代理隧道", isOn: $showVPN)
                 }
                 Section("灵动岛") {
-                    Toggle("灵动岛挂后台（正在播放）", isOn: Binding(
+                    Toggle("灵动岛挂后台（正在播放，可选）", isOn: Binding(
                         get: { net.islandOn },
                         set: { _ in net.toggleIsland() }))
                     Text("借正在播放占灵动岛：后台循环无声音频保活，歌名位置每秒显示网速，切到别的 App 也能看，LiveContainer 里也能挂。默认允许其他软件同时播放，不暂停抖音等软件；但正在播放位置仍可能跟听歌软件互相顶替。后台时 FPS 是本软件界面的旧值，不显示。")
@@ -697,7 +697,7 @@ struct ContentView: View {
                     Button(net.liveActivityOn ? "关闭真装版灵动岛" : "开启真装版灵动岛（Live Activity）") {
                         net.toggleLiveActivity()
                     }
-                    Text("真装版灵动岛和锁屏/桌面小组件要真装才能用；上面的挂后台版 LC 里就能用。打开软件自动开启，手动关掉的下次不自动开。")
+                    Text("默认只开真装版灵动岛，不抢正在播放；上面的正在播放岛可选。真装版灵动岛和锁屏/桌面小组件要真装才能用；上面的挂后台版 LC 里就能用。打开软件自动开启，手动关掉的下次不自动开。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.liveActivityError {
                         Text(err).font(.caption).foregroundStyle(.red)

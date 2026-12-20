@@ -3,6 +3,7 @@ import Foundation
 import Darwin
 import Network
 import Combine
+import AVFoundation
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
@@ -57,14 +58,15 @@ final class NetworkMonitor: ObservableObject {
             pip.applyMixWithOthersSetting()
         }
     }
-    /// 用户想要的状态（持久化）：默认全开，打开软件自动开启灵动岛+悬浮窗，
-    /// 不用每次分别点三个开关；用户手动关掉哪个，下次打开就不自动开哪个。
+    /// 用户想要的状态（持久化）：默认只开真装版灵动岛（Live Activity，
+    /// 不抢正在播放）；正在播放岛默认关（会抢播放位置），悬浮窗可选
+    /// 默认关。用户手动开关哪个，下次打开按上次状态。
     private var wantIsland: Bool {
-        get { UserDefaults.standard.object(forKey: "wangsu.wantIsland") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "wangsu.wantIsland") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "wangsu.wantIsland") }
     }
     private var wantPiP: Bool {
-        get { UserDefaults.standard.object(forKey: "wangsu.wantPiP") as? Bool ?? true }
+        get { UserDefaults.standard.object(forKey: "wangsu.wantPiP") as? Bool ?? false }
         set { UserDefaults.standard.set(newValue, forKey: "wangsu.wantPiP") }
     }
     private var wantLiveActivity: Bool {
@@ -72,6 +74,14 @@ final class NetworkMonitor: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "wangsu.wantLiveActivity") }
     }
     private var didAutoStart = false
+    /// Live Activity 看门狗：上次成功发出更新/上次重启时间
+    private var lastLiveUpdateAt = Date.distantPast
+    private var lastLiveRestartAt = Date.distantPast
+    private var liveRestarting = false
+    /// 只为真装岛保活的无声混音引擎（不写正在播放信息，不抢播放）
+    private let keepaliveEngine = AVAudioEngine()
+    private let keepaliveNode = AVAudioPlayerNode()
+    private var keepaliveOn = false
     private var tickCount = 0
     private var lastTickAt = Date.distantPast
     private var backupTimer: DispatchSourceTimer?
@@ -120,6 +130,14 @@ final class NetworkMonitor: ObservableObject {
         pip.valueProvider = island.valueProvider
         island.mixWithOthers = mixWithOthers
         pip.mixWithOthers = mixWithOthers
+        // 一次性迁移到新默认：只开真装岛，正在播放岛/悬浮窗关掉，
+        // 免得旧版默认全开存下的状态继续抢播放。之后用户手动开的保留。
+        if !UserDefaults.standard.bool(forKey: "wangsu.defaultLAOnlyV1") {
+            UserDefaults.standard.set(true, forKey: "wangsu.defaultLAOnlyV1")
+            wantIsland = false
+            wantPiP = false
+            wantLiveActivity = true
+        }
         restartTimer()
         // 备用心跳：RunLoop 定时器在后台可能被系统合并/拖慢，
         // DispatchSourceTimer 兜底，主循环超 2 秒没跑就补一拍，
@@ -174,25 +192,23 @@ final class NetworkMonitor: ObservableObject {
         pipOn = pip.isOn
     }
 
-    /// 一键开启：真装灵动岛 + 正在播放岛 + 悬浮窗全开。
-    /// 顺序：先悬浮窗、后正在播放岛，免得悬浮窗视频把正在播放抢走；
-    /// 岛延后 1.5 秒接管，悬浮窗小窗不受影响。
+    /// 一键开启：只开真装灵动岛（不抢正在播放）；正在播放岛若开着
+    /// 顺手关掉，悬浮窗保持用户自己的选择（可选，单独按钮开关）。
     func startAll() {
-        wantIsland = true; wantPiP = true; wantLiveActivity = true
+        wantLiveActivity = true
+        if island.isOn { toggleIsland() }
+        wantIsland = false
         startLiveActivityIfWanted()
-        startPiPIfWanted()
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 1_500_000_000)
-            self.startIslandIfWanted()
-        }
+        ensureBackgroundKeepalive()
     }
-    var allOn: Bool { islandOn && pipOn }
+    var allOn: Bool { liveActivityOn }
     /// 打开软件自动开启（每进程一次），按用户上次想要的状态。
     func autoStartIfNeeded() {
         guard !didAutoStart else { return }
         didAutoStart = true
         adoptExistingLiveActivity()
         if wantLiveActivity { startLiveActivityIfWanted() }
+        ensureBackgroundKeepalive()
         if wantPiP { startPiPIfWanted() }
         if wantIsland {
             Task { @MainActor in
@@ -206,7 +222,9 @@ final class NetworkMonitor: ObservableObject {
 
     private func restartTimer() {
         timer?.invalidate()
-        let t = Timer(timeInterval: refreshInterval, repeats: true) { [weak self] _ in
+        // 灵动岛要每秒更新：主循环间隔封顶 1 秒（设置选 2 秒时
+        // 界面数字也按 1 秒走，免得岛上数字一会卡住不动）
+        let t = Timer(timeInterval: min(refreshInterval, 1.0), repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tick() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -295,6 +313,7 @@ final class NetworkMonitor: ObservableObject {
             WidgetCenter.shared.reloadTimelines(ofKind: "WangsuWidget")
         }
         updateLiveActivity()
+        ensureBackgroundKeepalive()
         // 单一主循环驱动三处刷新：后台各自定时器被拖慢/停掉时，
         // 只要主循环还活着（无声音频保活），岛/悬浮数字就继续更新
         if island.isOn { island.ensureKeepalive(); island.updateNowPlaying() }
@@ -379,6 +398,7 @@ final class NetworkMonitor: ObservableObject {
         if liveActivityOn {
             let a = activity; activity = nil; liveActivityOn = false
             wantLiveActivity = false
+            stopBackgroundKeepalive()
             Task { await a?.end(nil, dismissalPolicy: .immediate) }
         } else {
             wantLiveActivity = true
@@ -397,10 +417,12 @@ final class NetworkMonitor: ObservableObject {
             upColorHex: liveUpColorHex, downColorHex: liveDownColorHex)
             do {
                 activity = try Activity.request(attributes: attrs,
-                    content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(30)),
+                    content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(6)),
                     pushType: nil)
                 liveActivityOn = true
                 liveActivityError = nil
+                lastLiveUpdateAt = Date()
+                ensureBackgroundKeepalive()
             } catch {
                 liveActivityOn = false
                 liveActivityError = "真装版灵动岛开启失败：\(error.localizedDescription)"
@@ -409,6 +431,14 @@ final class NetworkMonitor: ObservableObject {
         #endif
     }
     func refreshLiveActivity() { updateLiveActivity() }
+    private func liveState() -> SpeedActivityAttributes.ContentState {
+        SpeedActivityAttributes.ContentState(
+            downBytesPerSec: downRate, upBytesPerSec: upRate,
+            networkName: networkName, fps: fpsValue, updatedAt: Date(),
+            fontScale: liveFontScale, opacity: liveOpacity,
+            displayMode: liveDisplayMode, hidden: island.isLandscapeNow,
+            upColorHex: liveUpColorHex, downColorHex: liveDownColorHex)
+    }
     private func updateLiveActivity() {
         #if canImport(ActivityKit)
         // 活动被系统结束/用户划掉后自动重开，别冻在旧数字上
@@ -419,13 +449,73 @@ final class NetworkMonitor: ObservableObject {
             return
         }
         guard liveActivityOn, let a = activity else { return }
-        let state = SpeedActivityAttributes.ContentState(
-            downBytesPerSec: downRate, upBytesPerSec: upRate,
-            networkName: networkName, fps: fpsValue, updatedAt: Date(),
-            fontScale: liveFontScale, opacity: liveOpacity,
-            displayMode: liveDisplayMode, hidden: island.isLandscapeNow,
-            upColorHex: liveUpColorHex, downColorHex: liveDownColorHex)
-        Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(30))) }
+        // 看门狗：系统里活动的内容超过 5 秒没变（更新发了但没生效/
+        // 活动卡死），结束旧活动重新开一个，别一直冻在旧数字上。
+        // 重启冷却 15 秒，免得反复重开刷屏。
+        let contentAge = Date().timeIntervalSince(a.content.state.updatedAt)
+        if contentAge > 5, !liveRestarting,
+           Date().timeIntervalSince(lastLiveRestartAt) > 15 {
+            restartLiveActivity(a)
+            return
+        }
+        let state = liveState()
+        lastLiveUpdateAt = Date()
+        Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(6))) }
         #endif
+    }
+    #if canImport(ActivityKit)
+    private func restartLiveActivity(_ old: Activity<SpeedActivityAttributes>) {
+        liveRestarting = true
+        lastLiveRestartAt = Date()
+        activity = nil
+        Task { @MainActor in
+            await old.end(nil, dismissalPolicy: .immediate)
+            self.liveRestarting = false
+            guard self.wantLiveActivity else { self.liveActivityOn = false; return }
+            // toggleLiveActivity 靠 liveActivityOn 判断开关，先置 false 再开
+            self.liveActivityOn = false
+            self.toggleLiveActivity()
+        }
+    }
+    #endif
+
+    // MARK: 后台保活（只在需要时）
+    /// 真装岛本身不保活进程：切后台进程被挂起，每秒更新就停了，
+    /// 岛上数字冻住（用户报的「一会卡死」）。所以真装岛开着、且
+    /// 正在播放岛和悬浮窗都没开（它俩自带保活）时，循环无声音频
+    /// 保活：混音模式、不写正在播放信息，不抢抖音/听歌的播放位置。
+    func ensureBackgroundKeepalive() {
+        let needed = liveActivityOn && wantLiveActivity && !island.isOn && !pip.isOn
+        if needed {
+            if keepaliveOn, keepaliveEngine.isRunning, keepaliveNode.isPlaying { return }
+            WangsuAudioSession.activate(mixWithOthers: true)
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100)
+            else { return }
+            buffer.frameLength = 44100
+            if let channels = buffer.floatChannelData {
+                for ch in 0..<Int(format.channelCount) {
+                    memset(channels[ch], 0, 44100 * MemoryLayout<Float>.stride)
+                }
+            }
+            if keepaliveNode.engine == nil {
+                keepaliveEngine.attach(keepaliveNode)
+                keepaliveEngine.connect(keepaliveNode, to: keepaliveEngine.mainMixerNode, format: format)
+            }
+            keepaliveEngine.mainMixerNode.outputVolume = 0
+            if !keepaliveEngine.isRunning { try? keepaliveEngine.start() }
+            keepaliveNode.stop()
+            keepaliveNode.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+            keepaliveNode.play()
+            keepaliveOn = true
+        } else if keepaliveOn {
+            stopBackgroundKeepalive()
+        }
+    }
+    private func stopBackgroundKeepalive() {
+        keepaliveOn = false
+        keepaliveNode.stop()
+        keepaliveEngine.stop()
+        // 不停用音频会话：悬浮窗/正在播放岛可能正用同一会话保活
     }
 }

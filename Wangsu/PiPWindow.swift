@@ -554,39 +554,38 @@ final class PiPWindow: NSObject, ObservableObject {
             UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             if hidden { return }
-            if displayMode == .both {
-                UIColor(white: 1, alpha: 0.18 * opacity).setFill()
-                ctx.fill(CGRect(x: size.width / 2 - 1, y: 24, width: 2, height: size.height - 48))
-            }
-            func drawHalf(_ value: String, color: UIColor, centerX: CGFloat) {
-                let halfWidth = displayMode == .both ? size.width / 2 : size.width
-                var fontSize: CGFloat = (displayMode == .both ? 62 : 82) * min(fontScale, 1.15) * (size.height / 200)
-                var attrs: [NSAttributedString.Key: Any] = [:]
-                var ts = CGSize.zero
-                repeat {
-                    attrs = [
-                        .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy),
-                        .foregroundColor: color.withAlphaComponent(opacity),
-                    ]
-                    ts = (value as NSString).size(withAttributes: attrs)
-                    fontSize -= 4
-                } while (ts.width > halfWidth - 56 || ts.height > size.height * 0.52) && fontSize > 24
-                (value as NSString).draw(
-                    at: CGPoint(x: centerX - ts.width / 2,
-                                y: (size.height - ts.height) / 2),
-                    withAttributes: attrs)
-            }
+            // 数字永远整组居中（用户要求一直居中）：两侧都有时
+            // 上传+下载拼成一组居中，一侧小于 1K 隐藏时剩下的居中，
+            // 两侧都隐藏只剩底色。无箭头，左上传右下载靠颜色区分。
             let upRGB = SpeedColor.rgb(upColorHex)
             let downRGB = SpeedColor.rgb(downColorHex)
             let upColor = UIColor(red: upRGB.r, green: upRGB.g, blue: upRGB.b, alpha: 1)
             let downColor = UIColor(red: downRGB.r, green: downRGB.g, blue: downRGB.b, alpha: 1)
-            if displayMode == .both {
-                drawHalf(u, color: upColor, centerX: size.width * 0.25)
-                drawHalf(d, color: downColor, centerX: size.width * 0.75)
-            } else if displayMode == .upOnly {
-                drawHalf(u, color: upColor, centerX: size.width * 0.5)
-            } else {
-                drawHalf(d, color: downColor, centerX: size.width * 0.5)
+            var parts: [(String, UIColor)] = []
+            if displayMode.showUp && !u.isEmpty { parts.append((u, upColor)) }
+            if displayMode.showDown && !d.isEmpty { parts.append((d, downColor)) }
+            if !parts.isEmpty {
+                var fontSize: CGFloat = 62 * min(fontScale, 1.15) * (size.height / 200)
+                var line = NSAttributedString()
+                var ts = CGSize.zero
+                repeat {
+                    let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy)
+                    let m = NSMutableAttributedString()
+                    for (i, part) in parts.enumerated() {
+                        if i > 0 {
+                            m.append(NSAttributedString(string: "  ", attributes: [.font: font]))
+                        }
+                        m.append(NSAttributedString(string: part.0, attributes: [
+                            .font: font,
+                            .foregroundColor: part.1.withAlphaComponent(opacity),
+                        ]))
+                    }
+                    line = m
+                    ts = line.size()
+                    fontSize -= 4
+                } while (ts.width > size.width - 56 || ts.height > size.height * 0.52) && fontSize > 24
+                line.draw(at: CGPoint(x: (size.width - ts.width) / 2,
+                                      y: (size.height - ts.height) / 2))
             }
         }
     }

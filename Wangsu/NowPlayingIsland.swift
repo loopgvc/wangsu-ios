@@ -216,8 +216,8 @@ final class NowPlayingIsland: ObservableObject {
     }
 
     private func compact(_ bytesPerSec: Double, mbps: Bool) -> String {
-        // 小于 1KB/s 不显示数字，固定占位 --，免得小数字跳来跳去
-        if bytesPerSec < 1024 { return "--" }
+        // 小于 1KB/s 直接隐藏，不显示 --
+        if bytesPerSec < 1024 { return "" }
         return FormatSpeed.speed(bytesPerSec, mbps: mbps).replacingOccurrences(of: " ", with: "")
     }
 
@@ -234,8 +234,8 @@ final class NowPlayingIsland: ObservableObject {
         let hidden = isLandscapeNow
         var titleParts: [String] = []
         // 不显示上下箭头标签，只留数字（左上传右下载，靠位置和颜色区分）
-        if displayMode.showUp { titleParts.append(compact(v.up, mbps: v.mbps)) }
-        if displayMode.showDown { titleParts.append(compact(v.down, mbps: v.mbps)) }
+        if displayMode.showUp { let t = compact(v.up, mbps: v.mbps); if !t.isEmpty { titleParts.append(t) } }
+        if displayMode.showDown { let t = compact(v.down, mbps: v.mbps); if !t.isEmpty { titleParts.append(t) } }
         var title = hidden ? "" : titleParts.joined(separator: " ")
         // 后台时本软件界面不刷新，FPS 是旧值，不显示免得误导
         if !hidden, UIApplication.shared.applicationState == .active, v.fps > 0 {
@@ -322,35 +322,37 @@ final class NowPlayingIsland: ObservableObject {
             UIColor.black.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             if hidden { return }
-            func drawHalf(_ value: String, color: UIColor, centerX: CGFloat) {
-                let halfWidth = mode == .both ? size.width / 2 : size.width
-                var fontSize: CGFloat = (mode == .both ? 84 : 110) * scale
-                var attrs: [NSAttributedString.Key: Any] = [:]
-                var valueSize = CGSize.zero
-                repeat {
-                    attrs = [
-                        .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy),
-                        .foregroundColor: color.withAlphaComponent(opacity),
-                    ]
-                    valueSize = (value as NSString).size(withAttributes: attrs)
-                    fontSize -= 6
-                } while valueSize.width > halfWidth - 10 && fontSize > 28
-                (value as NSString).draw(
-                    at: CGPoint(x: centerX - valueSize.width / 2,
-                                y: (size.height - valueSize.height) / 2),
-                    withAttributes: attrs)
-            }
+            // 数字永远整组居中：一侧小于 1K 隐藏时剩下的居中，
+            // 两侧都隐藏只剩黑底。无箭头，左上传右下载靠颜色区分。
             let upRGB = SpeedColor.rgb(upColorHex)
             let downRGB = SpeedColor.rgb(downColorHex)
             let upColor = UIColor(red: upRGB.r, green: upRGB.g, blue: upRGB.b, alpha: 1)
             let downColor = UIColor(red: downRGB.r, green: downRGB.g, blue: downRGB.b, alpha: 1)
-            if mode == .both {
-                drawHalf(u, color: upColor, centerX: size.width * 0.25)
-                drawHalf(d, color: downColor, centerX: size.width * 0.75)
-            } else if mode == .upOnly {
-                drawHalf(u, color: upColor, centerX: size.width * 0.5)
-            } else {
-                drawHalf(d, color: downColor, centerX: size.width * 0.5)
+            var parts: [(String, UIColor)] = []
+            if mode.showUp && !u.isEmpty { parts.append((u, upColor)) }
+            if mode.showDown && !d.isEmpty { parts.append((d, downColor)) }
+            if !parts.isEmpty {
+                var fontSize: CGFloat = 84 * scale
+                var line = NSAttributedString()
+                var ts = CGSize.zero
+                repeat {
+                    let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy)
+                    let m = NSMutableAttributedString()
+                    for (i, part) in parts.enumerated() {
+                        if i > 0 {
+                            m.append(NSAttributedString(string: "  ", attributes: [.font: font]))
+                        }
+                        m.append(NSAttributedString(string: part.0, attributes: [
+                            .font: font,
+                            .foregroundColor: part.1.withAlphaComponent(opacity),
+                        ]))
+                    }
+                    line = m
+                    ts = line.size()
+                    fontSize -= 6
+                } while ts.width > size.width - 16 && fontSize > 28
+                line.draw(at: CGPoint(x: (size.width - ts.width) / 2,
+                                      y: (size.height - ts.height) / 2))
             }
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }
