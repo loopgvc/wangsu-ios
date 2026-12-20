@@ -33,6 +33,7 @@ final class PiPWindow: NSObject, ObservableObject {
     var upColorHex: String = SpeedColor.defaultUpHex
     var downColorHex: String = SpeedColor.defaultDownHex
     var windowScale: Double = 1.0
+    var mixWithOthers: Bool = WangsuAudioSession.savedMixWithOthers
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
     private var player: AVQueuePlayer?
@@ -79,10 +80,9 @@ final class PiPWindow: NSObject, ObservableObject {
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            // 跟灵动岛保活用同一个模式，别切 moviePlayback 把岛的会话顶掉
-            try session.setCategory(.playback, mode: .default, options: [])
-            try session.setActive(true)
+            // 跟灵动岛保活用同一个模式，别切 moviePlayback 把岛的会话顶掉；
+            // 默认 .mixWithOthers，无声音频不暂停抖音等其他软件
+            try WangsuAudioSession.configure(mixWithOthers: mixWithOthers)
             try startSilentLoop()
         } catch {
             errorMessage = "开启失败：\(error.localizedDescription)"
@@ -117,6 +117,8 @@ final class PiPWindow: NSObject, ObservableObject {
         // 不能 isMuted：静音的纯视频播放切后台会被系统停掉，音量 0 即可
         queue.isMuted = false
         queue.volume = 0
+        queue.allowsExternalPlayback = false
+        queue.usesExternalPlaybackWhileExternalScreenIsActive = false
         queue.preventsDisplaySleepDuringVideoPlayback = false
         player = queue
         attachHostView(player: queue)
@@ -254,7 +256,7 @@ final class PiPWindow: NSObject, ObservableObject {
                 guard let self, self.isOn,
                       AVAudioSession.InterruptionType(rawValue: raw) == .ended,
                       shouldResume else { return }
-                try? AVAudioSession.sharedInstance().setActive(true)
+                WangsuAudioSession.activate(mixWithOthers: self.mixWithOthers)
                 if !self.engine.isRunning { try? self.engine.start() }
                 self.silentNode.play()
                 self.player?.play()
@@ -285,6 +287,14 @@ final class PiPWindow: NSObject, ObservableObject {
     /// 设置改了：下一段（2 秒内）自动按新设置生成；大小档位本次开启
     /// 尺寸已锁定，关掉重开才生效，避免队列混尺寸黑屏。
     func refresh() { repositionHostView() }
+    func applyMixWithOthersSetting() {
+        guard isOn else { return }
+        WangsuAudioSession.activate(mixWithOthers: mixWithOthers)
+        if !engine.isRunning { try? engine.start() }
+        if !silentNode.isPlaying { silentNode.play() }
+        player?.volume = 0
+        if player?.rate == 0 { player?.play() }
+    }
     /// 外部每秒戳一下：补片段+重试启动，后台定时器被系统拖慢时兜底
     func poke() {
         guard isOn else { return }
@@ -294,7 +304,7 @@ final class PiPWindow: NSObject, ObservableObject {
     var isPlayingNow: Bool { engine.isRunning && silentNode.isPlaying }
     func ensureKeepalive() {
         guard isOn, !isPlayingNow else { return }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        WangsuAudioSession.activate(mixWithOthers: self.mixWithOthers)
         if !engine.isRunning { try? engine.start() }
         silentNode.play()
         if player?.rate == 0 { player?.play() }
@@ -440,6 +450,7 @@ final class PiPWindow: NSObject, ObservableObject {
         ]
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         input.expectsMediaDataInRealTime = false
+        // 片段只加视频轨，不加音频轨；播放器音量固定 0
         guard writer.canAdd(input) else { return nil }
         writer.add(input)
         guard writer.startWriting() else { return nil }
@@ -549,7 +560,7 @@ final class PiPWindow: NSObject, ObservableObject {
             }
             func drawHalf(_ value: String, color: UIColor, centerX: CGFloat) {
                 let halfWidth = displayMode == .both ? size.width / 2 : size.width
-                var fontSize: CGFloat = (displayMode == .both ? 92 : 120) * fontScale * (size.height / 200)
+                var fontSize: CGFloat = (displayMode == .both ? 62 : 82) * min(fontScale, 1.15) * (size.height / 200)
                 var attrs: [NSAttributedString.Key: Any] = [:]
                 var ts = CGSize.zero
                 repeat {
@@ -558,8 +569,8 @@ final class PiPWindow: NSObject, ObservableObject {
                         .foregroundColor: color.withAlphaComponent(opacity),
                     ]
                     ts = (value as NSString).size(withAttributes: attrs)
-                    fontSize -= 6
-                } while ts.width > halfWidth - 20 && fontSize > 28
+                    fontSize -= 4
+                } while (ts.width > halfWidth - 56 || ts.height > size.height * 0.52) && fontSize > 24
                 (value as NSString).draw(
                     at: CGPoint(x: centerX - ts.width / 2,
                                 y: (size.height - ts.height) / 2),

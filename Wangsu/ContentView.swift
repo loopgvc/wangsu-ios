@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0436"
+    static let display = "v1.0.20261221-0448"
 }
 
 struct ContentView: View {
@@ -19,6 +19,7 @@ struct ContentView: View {
     @AppStorage("wangsu.upColorHex") private var upColorHex = SpeedColor.defaultUpHex
     @AppStorage("wangsu.downColorHex") private var downColorHex = SpeedColor.defaultDownHex
     @AppStorage("wangsu.pipSize") private var pipSize = 1.0
+    @AppStorage("wangsu.mixWithOthers") private var mixWithOthers = true
 
     var body: some View {
         TabView {
@@ -49,6 +50,7 @@ struct ContentView: View {
             net.pip.upColorHex = upColorHex
             net.pip.downColorHex = downColorHex
             net.pip.windowScale = pipSize
+            net.mixWithOthers = mixWithOthers
             net.liveUpColorHex = upColorHex
             net.liveDownColorHex = downColorHex
             // 打开就自动开启灵动岛+悬浮窗（按上次想要的状态，默认全开）
@@ -76,6 +78,7 @@ struct ContentView: View {
             net.pip.downColorHex = v; net.pip.refresh()
         }
         .onChange(of: pipSize) { _, v in net.pip.windowScale = v; net.pip.refresh() }
+        .onChange(of: mixWithOthers) { _, v in net.mixWithOthers = v }
     }
 
     private func colorBinding(_ storage: Binding<String>) -> Binding<Color> {
@@ -667,7 +670,7 @@ struct ContentView: View {
                     Toggle("灵动岛挂后台（正在播放）", isOn: Binding(
                         get: { net.islandOn },
                         set: { _ in net.toggleIsland() }))
-                    Text("借正在播放占灵动岛：后台循环无声音频保活，歌名位置每秒显示网速，切到别的 App 也能看，LiveContainer 里也能挂。会占用正在播放，跟幻音坊等听歌软件冲突，谁后播谁占岛；听歌时先关掉。后台时 FPS 是本软件界面的旧值，不显示。")
+                    Text("借正在播放占灵动岛：后台循环无声音频保活，歌名位置每秒显示网速，切到别的 App 也能看，LiveContainer 里也能挂。默认允许其他软件同时播放，不暂停抖音等软件；但正在播放位置仍可能跟听歌软件互相顶替。后台时 FPS 是本软件界面的旧值，不显示。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.island.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
@@ -699,6 +702,9 @@ struct ContentView: View {
                     if let err = net.liveActivityError {
                         Text(err).font(.caption).foregroundStyle(.red)
                     }
+                    Toggle("允许其他软件同时播放", isOn: $mixWithOthers)
+                    Text("默认开：灵动岛和悬浮窗的无声音频跟抖音等其他软件混音，不会把它们暂停。关掉会独占音频，其他软件可能自动暂停。")
+                        .font(.caption).foregroundStyle(.secondary)
                     Toggle("画中画悬浮窗", isOn: Binding(
                         get: { net.pipOn },
                         set: { _ in net.togglePiP() }))

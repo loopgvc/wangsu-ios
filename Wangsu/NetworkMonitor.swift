@@ -48,6 +48,15 @@ final class NetworkMonitor: ObservableObject {
     let pip = PiPWindow()
     @Published var pipOn: Bool = false
     var islandMbps: Bool = false
+    /// 允许其他软件同时播放：默认开，无声音频混音不抢抖音等软件的音频
+    var mixWithOthers: Bool = WangsuAudioSession.savedMixWithOthers {
+        didSet {
+            island.mixWithOthers = mixWithOthers
+            pip.mixWithOthers = mixWithOthers
+            island.applyMixWithOthersSetting()
+            pip.applyMixWithOthersSetting()
+        }
+    }
     /// 用户想要的状态（持久化）：默认全开，打开软件自动开启灵动岛+悬浮窗，
     /// 不用每次分别点三个开关；用户手动关掉哪个，下次打开就不自动开哪个。
     private var wantIsland: Bool {
@@ -109,6 +118,8 @@ final class NetworkMonitor: ObservableObject {
                     network: self.networkName, mbps: self.islandMbps)
         }
         pip.valueProvider = island.valueProvider
+        island.mixWithOthers = mixWithOthers
+        pip.mixWithOthers = mixWithOthers
         restartTimer()
         // 备用心跳：RunLoop 定时器在后台可能被系统合并/拖慢，
         // DispatchSourceTimer 兜底，主循环超 2 秒没跑就补一拍，

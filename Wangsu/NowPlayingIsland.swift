@@ -5,6 +5,24 @@ import UIKit
 import Combine
 import CoreMotion
 
+/// 网速自己的无声音频只用来保活，默认必须跟抖音等其他软件混音，
+/// 不能独占音频把别的软件暂停。设置关掉后才恢复独占。
+enum WangsuAudioSession {
+    static let mixWithOthersKey = "wangsu.mixWithOthers"
+    static var savedMixWithOthers: Bool {
+        UserDefaults.standard.object(forKey: mixWithOthersKey) as? Bool ?? true
+    }
+    static func configure(mixWithOthers: Bool) throws {
+        let session = AVAudioSession.sharedInstance()
+        let options: AVAudioSession.CategoryOptions = mixWithOthers ? [.mixWithOthers] : []
+        try session.setCategory(.playback, mode: .default, options: options)
+        try session.setActive(true)
+    }
+    static func activate(mixWithOthers: Bool) {
+        try? configure(mixWithOthers: mixWithOthers)
+    }
+}
+
 /// 横屏判断：本软件只支持竖屏，后台时场景方向永远是竖屏，
 /// 所以不能靠 interfaceOrientation。改用设备方向通知 + 重力感应：
 /// 别的软件横屏时手机物理上是横着的，重力 x 分量大。
@@ -93,6 +111,7 @@ final class NowPlayingIsland: ObservableObject {
     /// 上传/下载数字颜色（十六进制，设置里可改）
     var upColorHex: String = SpeedColor.defaultUpHex
     var downColorHex: String = SpeedColor.defaultDownHex
+    var mixWithOthers: Bool = WangsuAudioSession.savedMixWithOthers
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
     private let engine = AVAudioEngine()
@@ -121,10 +140,9 @@ final class NowPlayingIsland: ObservableObject {
     func start() {
         guard !isOn else { return }
         do {
-            let session = AVAudioSession.sharedInstance()
-            // .playback 才能后台保活并显示在灵动岛/锁屏正在播放
-            try session.setCategory(.playback, mode: .default, options: [])
-            try session.setActive(true)
+            // .playback 才能后台保活并显示在灵动岛/锁屏正在播放；
+            // 默认带 .mixWithOthers，只混无声音频，不暂停抖音等其他软件
+            try WangsuAudioSession.configure(mixWithOthers: mixWithOthers)
             try startSilentLoop()
         } catch {
             errorMessage = "开启失败：\(error.localizedDescription)"
@@ -152,7 +170,7 @@ final class NowPlayingIsland: ObservableObject {
         engine.stop()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         MPNowPlayingInfoCenter.default().playbackState = .stopped
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // 不主动停用会话：悬浮窗可能还在用同一会话保活，停用会把悬浮窗一起打断
         if let o = interruptionObserver {
             NotificationCenter.default.removeObserver(o)
             interruptionObserver = nil
@@ -383,9 +401,15 @@ final class NowPlayingIsland: ObservableObject {
         guard isOn, !isPlayingNow else { return }
         resume()
     }
+    func applyMixWithOthersSetting() {
+        guard isOn else { return }
+        WangsuAudioSession.activate(mixWithOthers: mixWithOthers)
+        if !engine.isRunning { try? engine.start() }
+        if !player.isPlaying { player.play() }
+    }
     private func resume() {
         guard isOn else { return }
-        try? AVAudioSession.sharedInstance().setActive(true)
+        WangsuAudioSession.activate(mixWithOthers: mixWithOthers)
         if !engine.isRunning { try? engine.start() }
         player.play()
         updateNowPlaying()
