@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0043"
+    static let display = "v1.0.20261221-0044"
 }
 
 struct ContentView: View {
@@ -18,6 +18,7 @@ struct ContentView: View {
     @AppStorage("wangsu.displayMode") private var displayModeRaw = SpeedDisplayMode.both.rawValue
     @AppStorage("wangsu.upColorHex") private var upColorHex = SpeedColor.defaultUpHex
     @AppStorage("wangsu.downColorHex") private var downColorHex = SpeedColor.defaultDownHex
+    @AppStorage("wangsu.pipSize") private var pipSize = 1.0
 
     var body: some View {
         TabView {
@@ -47,6 +48,7 @@ struct ContentView: View {
             net.pip.displayMode = mode
             net.pip.upColorHex = upColorHex
             net.pip.downColorHex = downColorHex
+            net.pip.windowScale = pipSize
             net.liveUpColorHex = upColorHex
             net.liveDownColorHex = downColorHex
         }
@@ -71,6 +73,7 @@ struct ContentView: View {
             net.liveDownColorHex = v; net.refreshLiveActivity()
             net.pip.downColorHex = v; net.pip.refresh()
         }
+        .onChange(of: pipSize) { _, v in net.pip.windowScale = v; net.pip.refresh() }
     }
 
     private func colorBinding(_ storage: Binding<String>) -> Binding<Color> {
@@ -645,7 +648,18 @@ struct ContentView: View {
                     Toggle("画中画悬浮窗", isOn: Binding(
                         get: { net.pipOn },
                         set: { _ in net.togglePiP() }))
-                    Text("画中画小窗显示网速，可拖动缩放，切别的 App 也能看；占用画中画，跟视频画中画冲突。数字大小/透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
+                    HStack {
+                        Text("悬浮窗大小")
+                        Spacer()
+                        Picker("悬浮窗大小", selection: $pipSize) {
+                            Text("小").tag(0.7)
+                            Text("中").tag(1.0)
+                            Text("大").tag(1.4)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 180)
+                    }
+                    Text("画中画小窗显示网速，可拖动、双指缩放，切别的 App 也能看；占用画中画，跟视频画中画冲突。大小档位改完立即生效，没变就关掉悬浮窗重开。数字大小/透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.pip.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)

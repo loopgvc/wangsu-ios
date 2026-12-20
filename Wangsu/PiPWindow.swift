@@ -21,6 +21,9 @@ final class PiPWindow: NSObject, ObservableObject {
     var displayMode: SpeedDisplayMode = .both
     var upColorHex: String = SpeedColor.defaultUpHex
     var downColorHex: String = SpeedColor.defaultDownHex
+    /// 悬浮窗大小档位：0.7 小 / 1.0 中 / 1.4 大（改帧尺寸，系统按视频尺寸定窗大小；
+    /// 窗口本身也能双指缩放，这是系统画中画自带的手势）
+    var windowScale: Double = 1.0
     /// 由 NetworkMonitor 提供最新数值，每秒拉取画一帧
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
@@ -31,8 +34,8 @@ final class PiPWindow: NSObject, ObservableObject {
     private var startDate: Date?
     private var frameIndex: Int64 = 0
 
-    private static let frameWidth = 640
-    private static let frameHeight = 200
+    private var frameWidth: Int { Int(640 * windowScale) }
+    private var frameHeight: Int { Int(200 * windowScale) }
 
     func start() {
         guard !isOn else { return }
@@ -103,7 +106,8 @@ final class PiPWindow: NSObject, ObservableObject {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let window = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })
                 ?? scenes.first?.windows.first else { return }
-        let v = UIView(frame: CGRect(x: 0, y: window.bounds.height - 60, width: 160, height: 50))
+        let v = UIView(frame: CGRect(x: 0, y: window.bounds.height - 60,
+                                     width: 160 * windowScale, height: 50 * windowScale))
         v.alpha = 1.0
         v.isUserInteractionEnabled = false
         displayLayer.frame = v.bounds
@@ -174,7 +178,7 @@ final class PiPWindow: NSObject, ObservableObject {
     }
 
     private func makePixelBuffer(down: Double, up: Double, mbps: Bool, hidden: Bool) -> CVPixelBuffer? {
-        let w = Self.frameWidth, h = Self.frameHeight
+        let w = frameWidth, h = frameHeight
         let attrs: [String: Any] = [
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
@@ -209,7 +213,7 @@ final class PiPWindow: NSObject, ObservableObject {
     /// 左边上传、右边下载，只留数字不画箭头；小于 1KB/s 显示 --；
     /// 横屏时只画底色不画数字。
     private func renderImage(down: Double, up: Double, mbps: Bool, hidden: Bool) -> UIImage {
-        let size = CGSize(width: Self.frameWidth, height: Self.frameHeight)
+        let size = CGSize(width: frameWidth, height: frameHeight)
         func parts(_ bps: Double) -> (value: String, unit: String) {
             if bps < 1024 { return ("--", "") }
             let s = FormatSpeed.speed(bps, mbps: mbps)
@@ -233,7 +237,7 @@ final class PiPWindow: NSObject, ObservableObject {
             }
             func drawHalf(value: String, unit: String, color: UIColor, centerX: CGFloat) {
                 let halfWidth = displayMode == .both ? size.width / 2 : size.width
-                var fontSize: CGFloat = (displayMode == .both ? 104 : 128) * fontScale
+                var fontSize: CGFloat = (displayMode == .both ? 104 : 128) * fontScale * (size.height / 200)
                 var attrs: [NSAttributedString.Key: Any] = [:]
                 var ts = CGSize.zero
                 repeat {
@@ -250,7 +254,7 @@ final class PiPWindow: NSObject, ObservableObject {
                     withAttributes: attrs)
                 if !unit.isEmpty {
                     let unitAttrs: [NSAttributedString.Key: Any] = [
-                        .font: UIFont.systemFont(ofSize: 30, weight: .semibold),
+                        .font: UIFont.systemFont(ofSize: 30 * (size.height / 200), weight: .semibold),
                         .foregroundColor: color.withAlphaComponent(opacity * 0.75),
                     ]
                     let us = (unit as NSString).size(withAttributes: unitAttrs)
