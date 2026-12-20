@@ -113,8 +113,9 @@ final class NowPlayingIsland: ObservableObject {
         let elapsed = startDate.map { Date().timeIntervalSince($0) } ?? 0
         var info: [String: Any] = [
             MPMediaItemPropertyTitle: title,
-            MPMediaItemPropertyArtist: v.network.isEmpty ? "实时网速" : "实时网速 · \(v.network)",
-            MPMediaItemPropertyAlbumTitle: "网速",
+            // 不显示「网速」两字，只留上下行数字（副标题只放网络类型）
+            MPMediaItemPropertyArtist: v.network,
+            MPMediaItemPropertyAlbumTitle: "",
             MPMediaItemPropertyPlaybackDuration: 86400.0,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
             MPNowPlayingInfoPropertyPlaybackRate: 1.0,
@@ -159,17 +160,9 @@ final class NowPlayingIsland: ObservableObject {
                     withAttributes: attrs)
             }
 
-            drawLine("↓\(d.value)", color: .systemCyan, centerY: 105)
-            drawLine("↑\(u.value)", color: .systemGreen, centerY: 255)
-
-            let unit = (d.unit == u.unit ? d.unit : "\(d.unit) / \(u.unit)") as NSString
-            let unitAttrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 52, weight: .bold),
-                .foregroundColor: UIColor.white.withAlphaComponent(0.85),
-            ]
-            let us = unit.size(withAttributes: unitAttrs)
-            unit.draw(at: CGPoint(x: (size.width - us.width) / 2, y: size.height - us.height - 18),
-                      withAttributes: unitAttrs)
+            // 只留上下行数字，不画「网速」等文字，数字放大居中
+            drawLine("↓\(d.value)", color: .systemCyan, centerY: 115)
+            drawLine("↑\(u.value)", color: .systemGreen, centerY: 285)
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }
     }
