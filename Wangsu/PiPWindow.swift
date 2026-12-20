@@ -31,8 +31,7 @@ final class PiPWindow: NSObject, ObservableObject {
     private var controller: AVPictureInPictureController?
     private var hostView: UIView?
     private var timer: Timer?
-    private var startDate: Date?
-    private var frameIndex: Int64 = 0
+    private var pipPossibleObservation: NSKeyValueObservation?
 
     private var frameWidth: Int { Int(640 * windowScale) }
     private var frameHeight: Int { Int(200 * windowScale) }
@@ -44,39 +43,43 @@ final class PiPWindow: NSObject, ObservableObject {
             return
         }
         do {
+            // 成熟实现 UIPiPView（uakihir0/UIPiPView）同款：.playback + .moviePlayback
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setCategory(.playback, mode: .moviePlayback)
             try session.setActive(true)
         } catch {
             errorMessage = "开启失败：\(error.localizedDescription)"
             return
         }
         errorMessage = nil
-        // 每次开启换新图层：旧图层一旦进 failed 状态会一直黑屏
-        displayLayer.flushAndRemoveImage()
-        displayLayer.removeFromSuperlayer()
-        displayLayer = AVSampleBufferDisplayLayer()
         DeviceOrientationMonitor.shared.start()
         attachHostView()
-        setupTimebase()
+        if displayLayer.status == .failed { displayLayer.flush() }
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: displayLayer, playbackDelegate: self)
         let c = AVPictureInPictureController(contentSource: source)
         c.delegate = self
         c.canStartPictureInPictureAutomaticallyFromInline = false
         controller = c
-        startDate = Date()
-        frameIndex = 0
+        isOn = true
+        // 先喂一帧再启动；同步启动会静默失败，必须异步（UIPiPView 同款处理）
         enqueueFrame()
         startTimer()
-        // 先喂一帧、等系统确认能开画中画再启动，太早调用会静默失败
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        DispatchQueue.main.async { [weak self] in
             guard let self, let c = self.controller else { return }
             if c.isPictureInPicturePossible {
                 c.startPictureInPicture()
             } else {
-                self.errorMessage = "画中画暂时开不了，稍等一下再点一次"
-                self.teardown()
+                // 还没就绪就等它变 possible 再启动，别直接报错放弃
+                self.pipPossibleObservation = c.observe(
+                    \.isPictureInPicturePossible, options: [.initial, .new]
+                ) { [weak self] _, change in
+                    guard change.newValue == true else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        self?.controller?.startPictureInPicture()
+                        self?.pipPossibleObservation = nil
+                    }
+                }
             }
         }
     }
@@ -89,6 +92,7 @@ final class PiPWindow: NSObject, ObservableObject {
     private func teardown() {
         isOn = false
         timer?.invalidate(); timer = nil
+        pipPossibleObservation = nil
         displayLayer.flush()
         hostView?.removeFromSuperview()
         hostView = nil
@@ -108,24 +112,17 @@ final class PiPWindow: NSObject, ObservableObject {
                 ?? scenes.first?.windows.first else { return }
         let v = UIView(frame: CGRect(x: 0, y: window.bounds.height - 60,
                                      width: 160 * windowScale, height: 50 * windowScale))
-        v.alpha = 1.0
+        // UIPiPView 同款：宿主 alpha=0 放在可见层级里。
+        // 之前 alpha=1 又 sendSubviewToBack，被不透明的 SwiftUI 根视图盖住，
+        // 图层实际不可见，画中画合成出来就是黑的。
+        v.alpha = 0
         v.isUserInteractionEnabled = false
         displayLayer.frame = v.bounds
         displayLayer.videoGravity = .resizeAspect
         v.layer.addSublayer(displayLayer)
         window.addSubview(v)
-        window.sendSubviewToBack(v)
+        window.bringSubviewToFront(v)
         hostView = v
-    }
-
-    private func setupTimebase() {
-        var timebase: CMTimebase?
-        let status = CMTimebaseCreateWithSourceClock(
-            allocator: nil, sourceClock: CMClockGetHostTimeClock(), timebaseOut: &timebase)
-        guard status == noErr, let tb = timebase else { return }
-        CMTimebaseSetTime(tb, time: .zero)
-        CMTimebaseSetRate(tb, rate: 1.0)
-        displayLayer.controlTimebase = tb
     }
 
     private func startTimer() {
@@ -138,7 +135,12 @@ final class PiPWindow: NSObject, ObservableObject {
     }
 
     // MARK: 画一帧网速数字并喂给画中画
+    // 喂帧方式照成熟开源实现 UIPiPView（uakihir0/UIPiPView）：
+    // 不设 controlTimebase、时间戳用 CACurrentMediaTime、解码时间=显示时间、
+    // 不加 DisplayImmediately。之前自设 timebase 从 0 起 + 立即显示附件，
+    // 帧被系统丢弃，画中画一直黑屏。
     private func enqueueFrame() {
+        if displayLayer.status == .failed { displayLayer.flush() }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
         let hidden = DeviceOrientationMonitor.shared.refresh()
         guard let pixelBuffer = makePixelBuffer(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden) else { return }
@@ -146,35 +148,14 @@ final class PiPWindow: NSObject, ObservableObject {
         guard CMVideoFormatDescriptionCreateForImageBuffer(
             allocator: nil, imageBuffer: pixelBuffer, formatDescriptionOut: &format) == noErr,
               let fmt = format else { return }
-        // 时间戳必须跟图层 timebase 同一个时钟：用 timebase 当前时间，
-        // 之前用 Date() 算的秒数跟 timebase 对不齐，帧被排到未来/过去一直不显示（黑屏）
-        let now = displayLayer.controlTimebase.map { CMTimebaseGetTime($0) }
-            ?? CMTime(seconds: startDate.map { Date().timeIntervalSince($0) } ?? 0,
-                      preferredTimescale: 600)
-        var timing = CMSampleTimingInfo(
-            duration: CMTime(seconds: 1, preferredTimescale: 600),
+        let now = CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 60)
+        let timing = CMSampleTimingInfo(
+            duration: CMTime(seconds: 1, preferredTimescale: 60),
             presentationTimeStamp: now,
-            decodeTimeStamp: .invalid)
-        var sampleBuffer: CMSampleBuffer?
-        guard CMSampleBufferCreateReadyWithImageBuffer(
-            allocator: nil, imageBuffer: pixelBuffer, formatDescription: fmt,
-            sampleTiming: &timing, sampleBufferOut: &sampleBuffer) == noErr,
-              let sb = sampleBuffer else { return }
-        // 立即显示，不等时间戳排期（1 帧/秒的直播式画面）
-        if let attachments = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: true),
-           CFArrayGetCount(attachments) > 0 {
-            let dict = unsafeBitCast(CFArrayGetValueAtIndex(attachments, 0),
-                                     to: CFMutableDictionary.self)
-            CFDictionarySetValue(dict,
-                                 Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
-                                 Unmanaged.passUnretained(kCFBooleanTrue).toOpaque())
-        }
-        if displayLayer.status == .failed {
-            displayLayer.flushAndRemoveImage()
-            setupTimebase()
-        }
+            decodeTimeStamp: now)
+        guard let sb = try? CMSampleBuffer(
+            imageBuffer: pixelBuffer, formatDescription: fmt, sampleTiming: timing) else { return }
         displayLayer.enqueue(sb)
-        frameIndex += 1
     }
 
     private func makePixelBuffer(down: Double, up: Double, mbps: Bool, hidden: Bool) -> CVPixelBuffer? {
@@ -184,14 +165,12 @@ final class PiPWindow: NSObject, ObservableObject {
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
             // 画中画是系统进程合成，没有 IOSurface 的帧送过去是黑的
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
-            kCVPixelBufferMetalCompatibilityKey as String: true,
         ]
         var pb: CVPixelBuffer?
-        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA,
+        // UIPiPView 同款像素格式 32ARGB（之前 32BGRA+premultipliedFirst 组合没验过）
+        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32ARGB,
                                   attrs as CFDictionary, &pb) == kCVReturnSuccess,
               let pixelBuffer = pb else { return nil }
-        CVBufferSetAttachment(pixelBuffer, kCVImageBufferCGColorSpaceKey,
-                              CGColorSpaceCreateDeviceRGB(), .shouldPropagate)
         let image = renderImage(down: down, up: up, mbps: mbps, hidden: hidden)
         guard let cg = image.cgImage else { return nil }
         CVPixelBufferLockBaseAddress(pixelBuffer, [])
@@ -201,8 +180,7 @@ final class PiPWindow: NSObject, ObservableObject {
                 data: base, width: w, height: h, bitsPerComponent: 8,
                 bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
                 space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                    | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
         // CGContext 原点在左下，翻过来再画图
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: 1, y: -1)
@@ -227,7 +205,9 @@ final class PiPWindow: NSObject, ObservableObject {
         let opacity = self.opacity
         let upColorHex = self.upColorHex
         let downColorHex = self.downColorHex
-        return UIGraphicsImageRenderer(size: size).image { ctx in
+        let rendererFormat = UIGraphicsImageRendererFormat()
+        rendererFormat.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: rendererFormat).image { ctx in
             UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             if hidden { return }
@@ -284,7 +264,8 @@ final class PiPWindow: NSObject, ObservableObject {
 extension PiPWindow: AVPictureInPictureSampleBufferPlaybackDelegate {
     nonisolated func pictureInPictureControllerTimeRangeForPlayback(
         _ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
-        CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
+        // 无限时间范围会让 AVKit 内部计时出问题（UIPiPView issue #17），用有限的一天
+        CMTimeRange(start: .zero, duration: CMTime(value: 3600 * 24, timescale: 1))
     }
     nonisolated func pictureInPictureControllerIsPlaybackPaused(
         _ pictureInPictureController: AVPictureInPictureController) -> Bool {
