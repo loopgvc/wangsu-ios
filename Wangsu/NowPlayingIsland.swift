@@ -22,6 +22,15 @@ final class NowPlayingIsland: ObservableObject {
     private var startDate: Date?
     private var commandsRegistered = false
     private var interruptionObserver: NSObjectProtocol?
+    // 封面缓存：每换一次封面系统就播一次翻转动画，所以数值变化不大时
+    // 复用旧封面对象不重画，只在档位明显变化时才换
+    private var cachedArtwork: MPMediaItemArtwork?
+    private var cachedArtworkDown: Double = -1
+    private var cachedArtworkUp: Double = -1
+    private var cachedArtworkMbps = false
+    private var cachedArtworkHidden = false
+    private var lastTitle = ""
+    private var lastNetwork = "\u{0}"
 
     func start() {
         guard !isOn else { return }
@@ -38,6 +47,9 @@ final class NowPlayingIsland: ObservableObject {
         }
         errorMessage = nil
         isOn = true
+        cachedArtwork = nil
+        lastTitle = ""
+        lastNetwork = "\u{0}"
         startDate = Date()
         registerRemoteCommands()
         observeInterruptions()
@@ -88,10 +100,10 @@ final class NowPlayingIsland: ObservableObject {
         player.play()
     }
 
-    // MARK: 每秒更新歌名里的网速
+    // MARK: 每 2 秒更新歌名里的网速（太频繁会让封面一直翻转）
     private func startTimer() {
         timer?.invalidate()
-        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateNowPlaying() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -134,9 +146,35 @@ final class NowPlayingIsland: ObservableObject {
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
         // 紧凑态灵动岛不显示歌名，只显示封面缩略图+波形，
-        // 所以把网速数字画进封面，每秒重画，岛上左边小图就能看数字
+        // 所以把网速数字平平画进封面，岛上左边小图就能看数字，不要特效。
+        // 每换一次封面系统就播翻转动画，所以数值变化不大时复用旧封面，
+        // 只在档位明显变化（相对变化超 25% 或跨过 1KB 显示门槛）时才重画。
         // 横屏时封面数字隐藏（只剩深色底），转回竖屏自动恢复
-        info[MPMediaItemPropertyArtwork] = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: isLandscape)
+        let hidden = isLandscape
+        func bigChange(_ new: Double, _ old: Double) -> Bool {
+            if (new < 1024) != (old < 1024) { return true }
+            if new < 1024 { return false }
+            return abs(new - old) > max(old * 0.25, 5120)
+        }
+        let artworkChanged = cachedArtwork == nil
+            || hidden != cachedArtworkHidden
+            || v.mbps != cachedArtworkMbps
+            || bigChange(v.down, cachedArtworkDown)
+            || bigChange(v.up, cachedArtworkUp)
+        if artworkChanged {
+            cachedArtwork = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden)
+            cachedArtworkDown = v.down
+            cachedArtworkUp = v.up
+            cachedArtworkMbps = v.mbps
+            cachedArtworkHidden = hidden
+        }
+        // 歌名、网络、封面都没变就不重复提交，免得系统反复刷新/翻转
+        if !artworkChanged && title == lastTitle && v.network == lastNetwork {
+            return
+        }
+        lastTitle = title
+        lastNetwork = v.network
+        info[MPMediaItemPropertyArtwork] = cachedArtwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = .playing
     }
