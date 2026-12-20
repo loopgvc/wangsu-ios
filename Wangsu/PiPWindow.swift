@@ -32,7 +32,9 @@ final class PiPWindow: NSObject, ObservableObject {
     var displayMode: SpeedDisplayMode = .both
     var upColorHex: String = SpeedColor.defaultUpHex
     var downColorHex: String = SpeedColor.defaultDownHex
-    var windowScale: Double = 1.0
+    /// 真自定义：宽度占屏幕百分比 0.30-0.95，高度比例=高/宽
+    var widthPercent: Double = 0.65
+    var heightRatio: Double = 0.31
     var mixWithOthers: Bool = WangsuAudioSession.savedMixWithOthers
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
@@ -66,11 +68,20 @@ final class PiPWindow: NSObject, ObservableObject {
     private static func aligned16(_ v: Double) -> Int {
         max(16, Int((v / 16).rounded()) * 16)
     }
-    private var frameWidth: Int {
-        activeWidth > 0 ? activeWidth : Self.aligned16(640 * windowScale)
+    private var targetWidth: Int {
+        let screenW = Double(UIScreen.main.bounds.width)
+        return Self.aligned16(max(192, min(1200, screenW * min(max(widthPercent,0.30),0.95) * 2)))
     }
-    private var frameHeight: Int {
-        activeHeight > 0 ? activeHeight : Self.aligned16(200 * windowScale)
+    private var targetHeight: Int {
+        Self.aligned16(Double(targetWidth) * min(max(heightRatio,0.15),0.60))
+    }
+    private var frameWidth: Int { activeWidth > 0 ? activeWidth : targetWidth }
+    private var frameHeight: Int { activeHeight > 0 ? activeHeight : targetHeight }
+    /// 尺寸滑杆改完：开着就自动重启悬浮窗按新尺寸开（防抖由调用方做）
+    func restartIfOn() {
+        guard isOn else { return }
+        stop()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.start() }
     }
 
     func start() {
@@ -90,8 +101,8 @@ final class PiPWindow: NSObject, ObservableObject {
         }
         errorMessage = nil
         consecutiveFailures = 0
-        activeWidth = Self.aligned16(640 * windowScale)
-        activeHeight = Self.aligned16(200 * windowScale)
+        activeWidth = targetWidth
+        activeHeight = targetHeight
         DeviceOrientationMonitor.shared.start()
         wantsPiPNow = true
         suppressRestart = false
@@ -284,8 +295,7 @@ final class PiPWindow: NSObject, ObservableObject {
         })
     }
 
-    /// 设置改了：下一段（2 秒内）自动按新设置生成；大小档位本次开启
-    /// 尺寸已锁定，关掉重开才生效，避免队列混尺寸黑屏。
+    /// 设置改了：下一段（2 秒内）自动按新设置生成；尺寸改动走 restartIfOn。
     func refresh() { repositionHostView() }
     func applyMixWithOthersSetting() {
         guard isOn else { return }

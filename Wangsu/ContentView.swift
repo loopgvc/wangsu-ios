@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0532"
+    static let display = "v1.0.20261221-0534"
 }
 
 struct ContentView: View {
@@ -18,7 +18,10 @@ struct ContentView: View {
     @AppStorage("wangsu.displayMode") private var displayModeRaw = SpeedDisplayMode.both.rawValue
     @AppStorage("wangsu.upColorHex") private var upColorHex = SpeedColor.defaultUpHex
     @AppStorage("wangsu.downColorHex") private var downColorHex = SpeedColor.defaultDownHex
-    @AppStorage("wangsu.pipSize") private var pipSize = 1.0
+    @AppStorage("wangsu.pipWidthPercent") private var pipWidthPercent = 0.65
+    @AppStorage("wangsu.pipHeightRatio") private var pipHeightRatio = 0.31
+    @AppStorage("wangsu.pipFontScale") private var pipFontScale = 1.0
+    @State private var pipRestartTask: Task<Void, Never>?
     @AppStorage("wangsu.mixWithOthers") private var mixWithOthers = true
 
     var body: some View {
@@ -44,12 +47,13 @@ struct ContentView: View {
             net.liveDisplayMode = mode
             net.island.upColorHex = upColorHex
             net.island.downColorHex = downColorHex
-            net.pip.fontScale = islandFontScale
+            net.pip.fontScale = pipFontScale
             net.pip.opacity = islandOpacity
             net.pip.displayMode = mode
             net.pip.upColorHex = upColorHex
             net.pip.downColorHex = downColorHex
-            net.pip.windowScale = pipSize
+            net.pip.widthPercent = pipWidthPercent
+            net.pip.heightRatio = pipHeightRatio
             net.mixWithOthers = mixWithOthers
             net.liveUpColorHex = upColorHex
             net.liveDownColorHex = downColorHex
@@ -59,7 +63,7 @@ struct ContentView: View {
         .onChange(of: fpsMon.fps) { _, v in net.setFPS(v) }
         .onChange(of: interval) { _, v in net.refreshInterval = v }
         .onChange(of: useMbps) { _, v in net.islandMbps = v }
-        .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork(); net.liveFontScale = v; net.refreshLiveActivity(); net.pip.fontScale = v; net.pip.refresh() }
+        .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork(); net.liveFontScale = v; net.refreshLiveActivity() }
         .onChange(of: islandOpacity) { _, v in net.island.opacity = v; net.island.refreshArtwork(); net.liveOpacity = v; net.refreshLiveActivity(); net.pip.opacity = v; net.pip.refresh() }
         .onChange(of: displayModeRaw) { _, v in
             let mode = SpeedDisplayMode(rawValue: v) ?? .both
@@ -77,10 +81,42 @@ struct ContentView: View {
             net.liveDownColorHex = v; net.refreshLiveActivity()
             net.pip.downColorHex = v; net.pip.refresh()
         }
-        .onChange(of: pipSize) { _, v in net.pip.windowScale = v; net.pip.refresh() }
+        .onChange(of: pipWidthPercent) { _, v in net.pip.widthPercent = v; schedulePiPRestart() }
+        .onChange(of: pipHeightRatio) { _, v in net.pip.heightRatio = v; schedulePiPRestart() }
+        .onChange(of: pipFontScale) { _, v in net.pip.fontScale = v; net.pip.refresh() }
         .onChange(of: mixWithOthers) { _, v in net.mixWithOthers = v }
     }
 
+    /// 滑杆拖动防抖：停手 0.8 秒后悬浮窗开着就自动重启按新尺寸开
+    private func schedulePiPRestart() {
+        pipRestartTask?.cancel()
+        pipRestartTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            net.pip.restartIfOn()
+        }
+    }
+    /// 设置页实时预览：按滑杆比例画悬浮窗样子（左上传右下载示例数字）
+    private var pipPreview: some View {
+        GeometryReader { geo in
+            let w = geo.size.width * CGFloat(pipWidthPercent)
+            let h = w * CGFloat(pipHeightRatio)
+            ZStack {
+                RoundedRectangle(cornerRadius: 12).fill(Color.black)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.25)))
+                HStack(spacing: 12) {
+                    Text("850K/s").foregroundStyle(Color(speedHex: upColorHex))
+                    Text("1.2M/s").foregroundStyle(Color(speedHex: downColorHex))
+                }
+                .font(.system(size: max(10, h * 0.34 * CGFloat(pipFontScale)), weight: .bold, design: .rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.3)
+                .opacity(islandOpacity)
+            }
+            .frame(width: w, height: h)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: 120)
+    }
     private func colorBinding(_ storage: Binding<String>) -> Binding<Color> {
         Binding(
             get: { Color(speedHex: storage.wrappedValue) },
@@ -709,18 +745,20 @@ struct ContentView: View {
                     Toggle("画中画悬浮窗", isOn: Binding(
                         get: { net.pipOn },
                         set: { _ in net.togglePiP() }))
-                    HStack {
-                        Text("悬浮窗大小")
-                        Spacer()
-                        Picker("悬浮窗大小", selection: $pipSize) {
-                            Text("小").tag(0.7)
-                            Text("中").tag(1.0)
-                            Text("大").tag(1.4)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 180)
+                    pipPreview
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { Text("悬浮窗宽度"); Spacer(); Text("\(Int(pipWidthPercent * 100))% 屏幕宽").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $pipWidthPercent, in: 0.30...0.95, step: 0.01)
                     }
-                    Text("画中画小窗显示网速，可拖动、双指缩放，切别的 App 也能看；占用画中画，跟视频画中画冲突。大小档位改完关掉悬浮窗重开生效。数字大小/透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { Text("悬浮窗高度比例"); Spacer(); Text("\(Int(pipHeightRatio * 100))% 宽").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $pipHeightRatio, in: 0.15...0.60, step: 0.01)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { Text("悬浮窗数字大小"); Spacer(); Text("\(Int(pipFontScale * 100))%").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $pipFontScale, in: 0.5...1.6, step: 0.05)
+                    }
+                    Text("上面是实时预览，拖滑杆就变。宽度/高度改完停手会自动重启悬浮窗按新尺寸开（没开就下次开生效）；数字大小下一段就生效。悬浮窗出来后还能双指捏合缩放、拖动位置；占用画中画，跟视频画中画冲突。透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.pip.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
