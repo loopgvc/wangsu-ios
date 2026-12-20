@@ -106,6 +106,8 @@ final class NowPlayingIsland: ObservableObject {
     private var cachedArtwork: MPMediaItemArtwork?
     private var cachedArtworkDown: Double = -1
     private var cachedArtworkUp: Double = -1
+    private var cachedArtworkDownText = ""
+    private var cachedArtworkUpText = ""
     private var cachedArtworkMbps = false
     private var cachedArtworkHidden = false
     private var cachedArtworkScale: Double = -1
@@ -188,7 +190,7 @@ final class NowPlayingIsland: ObservableObject {
     // MARK: 每 2 秒更新歌名里的网速（太频繁会让封面一直翻转）
     private func startTimer() {
         timer?.invalidate()
-        let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateNowPlaying() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -209,6 +211,7 @@ final class NowPlayingIsland: ObservableObject {
 
     func updateNowPlaying() {
         guard isOn else { return }
+        if !player.isPlaying || !engine.isRunning { resume() }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
         let hidden = isLandscapeNow
         var titleParts: [String] = []
@@ -236,11 +239,10 @@ final class NowPlayingIsland: ObservableObject {
         // 每换一次封面系统就播翻转动画，所以数值变化不大时复用旧封面，
         // 只在档位明显变化（相对变化超 25% 或跨过 1KB 显示门槛）时才重画。
         // 横屏时封面数字隐藏（只剩深色底），转回竖屏自动恢复
-        func bigChange(_ new: Double, _ old: Double) -> Bool {
-            if (new < 1024) != (old < 1024) { return true }
-            if new < 1024 { return false }
-            return abs(new - old) > max(old * 0.25, 5120)
-        }
+        // 显示文字变了就重画：之前要变化超 25% 才换封面，紧凑态只看
+        // 封面，850K/s 变 900K/s 岛上看起来就是冻住不刷新。
+        let downText = compact(v.down, mbps: v.mbps)
+        let upText = compact(v.up, mbps: v.mbps)
         let artworkChanged = cachedArtwork == nil
             || hidden != cachedArtworkHidden
             || v.mbps != cachedArtworkMbps
@@ -249,14 +251,16 @@ final class NowPlayingIsland: ObservableObject {
             || displayMode != cachedArtworkMode
             || upColorHex != cachedArtworkUpColor
             || downColorHex != cachedArtworkDownColor
-            || bigChange(v.down, cachedArtworkDown)
-            || bigChange(v.up, cachedArtworkUp)
+            || downText != cachedArtworkDownText
+            || upText != cachedArtworkUpText
         if artworkChanged {
             cachedArtwork = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden,
                                          scale: fontScale, opacity: opacity, mode: displayMode,
                                          upColorHex: upColorHex, downColorHex: downColorHex)
             cachedArtworkDown = v.down
             cachedArtworkUp = v.up
+            cachedArtworkDownText = downText
+            cachedArtworkUpText = upText
             cachedArtworkMbps = v.mbps
             cachedArtworkHidden = hidden
             cachedArtworkScale = fontScale
@@ -374,6 +378,11 @@ final class NowPlayingIsland: ObservableObject {
         MPNowPlayingInfoCenter.default().playbackState = .paused
     }
 
+    var isPlayingNow: Bool { player.isPlaying && engine.isRunning }
+    func ensureKeepalive() {
+        guard isOn, !isPlayingNow else { return }
+        resume()
+    }
     private func resume() {
         guard isOn else { return }
         try? AVAudioSession.sharedInstance().setActive(true)

@@ -64,6 +64,8 @@ final class NetworkMonitor: ObservableObject {
     }
     private var didAutoStart = false
     private var tickCount = 0
+    private var lastTickAt = Date.distantPast
+    private var backupTimer: DispatchSourceTimer?
     /// 真装版灵动岛数字大小/透明度，跟设置页滑杆同步
     var liveFontScale: Double = 1.0
     var liveOpacity: Double = 1.0
@@ -108,6 +110,19 @@ final class NetworkMonitor: ObservableObject {
         }
         pip.valueProvider = island.valueProvider
         restartTimer()
+        // 备用心跳：RunLoop 定时器在后台可能被系统合并/拖慢，
+        // DispatchSourceTimer 兜底，主循环超 2 秒没跑就补一拍，
+        // 免得岛/悬浮/实时活动数字冻住。
+        let bt = DispatchSource.makeTimerSource(queue: .main)
+        bt.schedule(deadline: .now() + 1, repeating: 1)
+        bt.setEventHandler { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if Date().timeIntervalSince(self.lastTickAt) > 2 { self.tick() }
+            }
+        }
+        bt.resume()
+        backupTimer = bt
     }
 
     /// 开/关灵动岛挂后台（正在播放办法）。开启后切到别的 App，
@@ -224,6 +239,9 @@ final class NetworkMonitor: ObservableObject {
     }
 
     private func tick() {
+        // 两路定时器撞车时别重复算（间隔太短数字会乱跳）
+        if Date().timeIntervalSince(lastTickAt) < 0.35 { return }
+        lastTickAt = Date()
         let now = Self.readCounters()
         let t = Date()
         let dt = max(0.1, t.timeIntervalSince(lastTime ?? t))
@@ -266,6 +284,10 @@ final class NetworkMonitor: ObservableObject {
             WidgetCenter.shared.reloadTimelines(ofKind: "WangsuWidget")
         }
         updateLiveActivity()
+        // 单一主循环驱动三处刷新：后台各自定时器被拖慢/停掉时，
+        // 只要主循环还活着（无声音频保活），岛/悬浮数字就继续更新
+        if island.isOn { island.ensureKeepalive(); island.updateNowPlaying() }
+        if pip.isOn { pip.poke() }
         if islandOn != island.isOn { islandOn = island.isOn }
         if pipOn != pip.isOn { pipOn = pip.isOn }
     }
@@ -378,6 +400,13 @@ final class NetworkMonitor: ObservableObject {
     func refreshLiveActivity() { updateLiveActivity() }
     private func updateLiveActivity() {
         #if canImport(ActivityKit)
+        // 活动被系统结束/用户划掉后自动重开，别冻在旧数字上
+        if liveActivityOn, let a = activity,
+           a.activityState == .ended || a.activityState == .dismissed {
+            activity = nil; liveActivityOn = false
+            if wantLiveActivity { toggleLiveActivity() }
+            return
+        }
         guard liveActivityOn, let a = activity else { return }
         let state = SpeedActivityAttributes.ContentState(
             downBytesPerSec: downRate, upBytesPerSec: upRate,

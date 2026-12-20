@@ -42,6 +42,7 @@ final class PiPWindow: NSObject, ObservableObject {
     private var timer: Timer?
     private var segmentFiles: [(url: URL, date: Date)] = []
     private var generating = false
+    private var generatingSince: Date?
     private var fallbackURL: URL?
     private var consecutiveFailures = 0
     /// 本次开启锁定的帧尺寸（大小档位改了下次开启才生效）
@@ -284,6 +285,20 @@ final class PiPWindow: NSObject, ObservableObject {
     /// 设置改了：下一段（2 秒内）自动按新设置生成；大小档位本次开启
     /// 尺寸已锁定，关掉重开才生效，避免队列混尺寸黑屏。
     func refresh() { repositionHostView() }
+    /// 外部每秒戳一下：补片段+重试启动，后台定时器被系统拖慢时兜底
+    func poke() {
+        guard isOn else { return }
+        ensureKeepalive()
+        Task { @MainActor in await self.enqueueNextSegment() }
+    }
+    var isPlayingNow: Bool { engine.isRunning && silentNode.isPlaying }
+    func ensureKeepalive() {
+        guard isOn, !isPlayingNow else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if !engine.isRunning { try? engine.start() }
+        silentNode.play()
+        if player?.rate == 0 { player?.play() }
+    }
 
     private func attachHostView(player: AVQueuePlayer) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -362,9 +377,14 @@ final class PiPWindow: NSObject, ObservableObject {
         if player.items().isEmpty {
             await insertFallback()
         }
+        // 生成卡住超 6 秒就放行重试，别让 generating 永久挡住刷新
+        // （队列只剩兜底片段循环，数字就冻住了）
+        if generating, let since = generatingSince, Date().timeIntervalSince(since) > 6 {
+            generating = false
+        }
         guard !generating else { return }
-        // 队列保持 3 段（约 6 秒垫底），数字滞后约 2-4 秒但绝不播空
-        guard player.items().count < 3 else { cleanupOldSegments(); return }
+        // 队列保持 2 段（约 4 秒垫底），数字滞后小又不播空
+        guard player.items().count < 2 else { cleanupOldSegments(); return }
         if let url = await makeSegment(), let item = await makeItem(url: url) {
             consecutiveFailures = 0
             errorMessage = nil
@@ -398,7 +418,8 @@ final class PiPWindow: NSObject, ObservableObject {
     private func makeSegment() async -> URL? {
         guard !generating else { return nil }
         generating = true
-        defer { generating = false }
+        generatingSince = Date()
+        defer { generating = false; generatingSince = nil }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
         let hidden = DeviceOrientationMonitor.shared.refresh()
         let image = renderImage(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden)
