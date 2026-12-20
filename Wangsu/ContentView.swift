@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0152"
+    static let display = "v1.0.20261221-0200"
 }
 
 struct ContentView: View {
@@ -699,7 +699,7 @@ struct ContentView: View {
                         .pickerStyle(.segmented)
                         .frame(width: 180)
                     }
-                    Text("画中画小窗显示网速，可拖动、双指缩放，切别的 App 也能看；占用画中画，跟视频画中画冲突。大小档位改完立即生效，没变就关掉悬浮窗重开。数字大小/透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
+                    Text("画中画小窗显示网速，可拖动、双指缩放，切别的 App 也能看；占用画中画，跟视频画中画冲突。大小档位改完关掉悬浮窗重开生效。数字大小/透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.pip.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
