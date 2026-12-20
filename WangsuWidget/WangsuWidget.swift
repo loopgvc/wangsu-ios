@@ -95,9 +95,13 @@ private func laSingleText(_ state: SpeedActivityAttributes.ContentState) -> Stri
     let d = laDownText(state)
     if !u.isEmpty && d.isEmpty { return u }
     if u.isEmpty && !d.isEmpty { return d }
+    // 两侧都小于 1K/横屏隐藏时绝不发全空内容：紧凑岛两侧全空系统会
+    // 把岛收掉，看起来像没显示/自己关闭。留一个小圆点占位，活动还在。
+    if u.isEmpty && d.isEmpty { return "•" }
     return ""
 }
 private func laSingleColor(_ state: SpeedActivityAttributes.ContentState) -> Color {
+    if laUpText(state).isEmpty && laDownText(state).isEmpty { return .gray }
     if !laUpText(state).isEmpty && laDownText(state).isEmpty {
         return Color(speedHex: state.upColorHex)
     }

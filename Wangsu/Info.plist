@@ -15,6 +15,7 @@
 	<key>LSRequiresIPhoneOS</key><true/>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>只读取蓝牙开关状态显示在状态卡，不连接任何设备。</string>
 	<key>NSSupportsLiveActivities</key><true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key><true/>
 	<key>UIBackgroundModes</key>
 	<array><string>audio</string></array>
 	<key>UIApplicationSceneManifest</key>

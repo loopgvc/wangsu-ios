@@ -41,6 +41,8 @@ final class NetworkMonitor: ObservableObject {
     @Published var today = TodayTraffic()
     @Published var liveActivityOn: Bool = false
     @Published var liveActivityError: String?
+    /// 数据中心诊断行：活动状态/上次更新/频繁更新开关，岛不显示时截图看这里
+    @Published var liveActivityDiag: String = "灵动岛状态：未开启"
     /// 借正在播放占灵动岛挂后台（LC 里也能用）
     let island = NowPlayingIsland()
     @Published var islandOn: Bool = false
@@ -377,12 +379,15 @@ final class NetworkMonitor: ObservableObject {
     func adoptExistingLiveActivity() {
         #if canImport(ActivityKit)
         guard activity == nil else { return }
+        // 只接管还活着的（active/stale）；ended/dismissed 的残留别接管，
+        // 否则界面显示已开启、岛上其实什么都没有（用户截图就是这样）
         let existing = Activity<SpeedActivityAttributes>.activities
+            .filter { $0.activityState == .active || $0.activityState == .stale }
         if let first = existing.first {
             activity = first
             liveActivityOn = true
             liveActivityError = nil
-            // 多余的结束掉，只留一个
+            observeLiveActivity(first)
             for extra in existing.dropFirst() {
                 Task { await extra.end(nil, dismissalPolicy: .immediate) }
             }
@@ -419,11 +424,13 @@ final class NetworkMonitor: ObservableObject {
             upColorHex: liveUpColorHex, downColorHex: liveDownColorHex)
             do {
                 activity = try Activity.request(attributes: attrs,
-                    content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(6)),
+                    content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(60)),
                     pushType: nil)
                 liveActivityOn = true
                 liveActivityError = nil
                 lastLiveUpdateAt = Date()
+                if let a = activity { observeLiveActivity(a) }
+                refreshLiveDiag()
                 ensureBackgroundKeepalive()
             } catch {
                 liveActivityOn = false
@@ -450,22 +457,53 @@ final class NetworkMonitor: ObservableObject {
             if wantLiveActivity { toggleLiveActivity() }
             return
         }
-        guard liveActivityOn, let a = activity else { return }
-        // 看门狗：系统里活动的内容超过 5 秒没变（更新发了但没生效/
-        // 活动卡死），结束旧活动重新开一个，别一直冻在旧数字上。
-        // 重启冷却 15 秒，免得反复重开刷屏。
-        let contentAge = Date().timeIntervalSince(a.content.state.updatedAt)
-        if contentAge > 5, !liveRestarting,
-           Date().timeIntervalSince(lastLiveRestartAt) > 15 {
-            restartLiveActivity(a)
-            return
-        }
+        guard liveActivityOn, let a = activity else { refreshLiveDiag(); return }
+        // 不再因内容超 5 秒没变就结束重开：每秒更新会撞系统频繁更新
+        // 预算被限流，content 看起来没变就重启，结果岛反复自己关闭
+        // （用户报的）。只继续发更新，staleDate 放宽到 60 秒，
+        // 限流时岛上保留旧数字而不是变空/消失。
         let state = liveState()
         lastLiveUpdateAt = Date()
-        Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(6))) }
+        refreshLiveDiag()
+        Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(60))) }
         #endif
     }
     #if canImport(ActivityKit)
+    private var observedActivityID: String?
+    /// 监听系统把活动结束/划掉，及时更新诊断并按想要状态重开（冷却防循环）
+    private func observeLiveActivity(_ a: Activity<SpeedActivityAttributes>) {
+        guard observedActivityID != a.id else { return }
+        observedActivityID = a.id
+        Task { @MainActor in
+            for await state in a.activityStateUpdates {
+                guard self.activity?.id == a.id else { break }
+                self.refreshLiveDiag()
+                if state == .ended || state == .dismissed {
+                    self.activity = nil
+                    self.liveActivityOn = false
+                    self.observedActivityID = nil
+                    if self.wantLiveActivity,
+                       Date().timeIntervalSince(self.lastLiveRestartAt) > 10 {
+                        self.lastLiveRestartAt = Date()
+                        self.toggleLiveActivity()
+                    }
+                    break
+                }
+            }
+        }
+    }
+    private func refreshLiveDiag() {
+        let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
+        var freq = "频繁更新未知"
+        if #available(iOS 17.2, *) {
+            freq = ActivityAuthorizationInfo().frequentPushesEnabled ? "频繁更新开" : "频繁更新关（设置>网速>实时活动里打开更跟手）"
+        }
+        if let a = activity {
+            liveActivityDiag = "灵动岛状态：\(a.activityState) · 上次更新 \(f.string(from: lastLiveUpdateAt)) · \(freq)"
+        } else {
+            liveActivityDiag = "灵动岛状态：未开启 · \(freq)"
+        }
+    }
     private func restartLiveActivity(_ old: Activity<SpeedActivityAttributes>) {
         liveRestarting = true
         lastLiveRestartAt = Date()
