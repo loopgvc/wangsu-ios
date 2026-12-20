@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0044"
+    static let display = "v1.0.20261221-0046"
 }
 
 struct ContentView: View {
@@ -499,46 +499,86 @@ struct ContentView: View {
         testUpText = "--"
         testNote = "正在测下载…"
         Task {
-            let down = await Self.measureDownload()
+            let (down, downNote) = await Self.measureDownload()
             await MainActor.run {
                 testDownText = down.map { FormatSpeed.speed($0, mbps: useMbps) } ?? "失败"
-                testNote = down == nil ? "下载测速失败，检查网络或代理后再试。" : "正在测上传…"
+                testNote = down == nil ? "下载测速失败：\(downNote)" : "下载源 \(downNote)，正在测上传…"
                 testUpText = "测中…"
             }
-            let up = await Self.measureUpload()
+            let (up, upNote) = await Self.measureUpload()
             await MainActor.run {
                 testUpText = up.map { FormatSpeed.speed($0, mbps: useMbps) } ?? "失败"
-                testNote = up == nil ? "上传测速失败（测速服务器可能连不上），下载结果可用。" : "测速完成。"
+                testNote = up == nil
+                    ? "上传测速失败：\(upNote)（下载结果可用）"
+                    : "测速完成，下载源 \(downNote)，上传源 \(upNote)。"
                 testRunning = false
             }
         }
     }
-    private static func measureDownload() async -> Double? {
-        guard let url = URL(string: "https://cachefly.cachefly.net/100mb.test") else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 30
-        req.setValue("bytes=0-26214399", forHTTPHeaderField: "Range")
-        let start = Date()
-        do {
-            let (data, _) = try await URLSession.shared.data(for: req)
-            let dt = Date().timeIntervalSince(start)
-            guard dt > 0.2, data.count > 100_000 else { return nil }
-            return Double(data.count) / dt
-        } catch { return nil }
+    /// 多源兜底：一个源连不上自动换下一个，失败把每个源的原因都报出来
+    private static func measureDownload() async -> (Double?, String) {
+        let sources: [(String, String, Bool)] = [
+            ("Cloudflare", "https://speed.cloudflare.com/__down?bytes=25000000", false),
+            ("CacheFly", "https://cachefly.cachefly.net/100mb.test", true),
+            ("OVH", "https://proof.ovh.net/files/100Mb.dat", true),
+            ("阿里云镜像", "https://mirrors.aliyun.com/ubuntu-releases/24.04/ubuntu-24.04.3-desktop-amd64.iso", true),
+        ]
+        var errors: [String] = []
+        for (name, urlString, useRange) in sources {
+            guard let url = URL(string: urlString) else { continue }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 25
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            if useRange { req.setValue("bytes=0-26214399", forHTTPHeaderField: "Range") }
+            let start = Date()
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                let dt = Date().timeIntervalSince(start)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard code == 200 || code == 206 else {
+                    errors.append("\(name) HTTP \(code)"); continue
+                }
+                guard dt > 0.2, data.count > 100_000 else {
+                    errors.append("\(name) 数据太少(\(data.count)字节)"); continue
+                }
+                return (Double(data.count) / dt, name)
+            } catch {
+                errors.append("\(name) \(error.localizedDescription)")
+            }
+        }
+        return (nil, errors.joined(separator: "；"))
     }
-    private static func measureUpload() async -> Double? {
-        guard let url = URL(string: "https://speed.cloudflare.com/__up") else { return nil }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 30
-        let body = Data(repeating: 0x61, count: 5 * 1024 * 1024)
-        let start = Date()
-        do {
-            _ = try await URLSession.shared.upload(for: req, from: body)
-            let dt = Date().timeIntervalSince(start)
-            guard dt > 0.2 else { return nil }
-            return Double(body.count) / dt
-        } catch { return nil }
+    private static func measureUpload() async -> (Double?, String) {
+        let sources: [(String, String, Int)] = [
+            ("Cloudflare", "https://speed.cloudflare.com/__up", 5 * 1024 * 1024),
+            ("Cloudflare小包", "https://speed.cloudflare.com/__up", 1 * 1024 * 1024),
+            ("Postman Echo", "https://postman-echo.com/post", 2 * 1024 * 1024),
+        ]
+        var errors: [String] = []
+        for (name, urlString, size) in sources {
+            guard let url = URL(string: urlString) else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 25
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            let body = Data(repeating: 0x61, count: size)
+            let start = Date()
+            do {
+                let (_, resp) = try await URLSession.shared.upload(for: req, from: body)
+                let dt = Date().timeIntervalSince(start)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                guard (200...299).contains(code) else {
+                    errors.append("\(name) HTTP \(code)"); continue
+                }
+                guard dt > 0.2 else {
+                    errors.append("\(name) 太快测不准"); continue
+                }
+                return (Double(body.count) / dt, name)
+            } catch {
+                errors.append("\(name) \(error.localizedDescription)")
+            }
+        }
+        return (nil, errors.joined(separator: "；"))
     }
 
     // MARK: Wi-Fi 信号
