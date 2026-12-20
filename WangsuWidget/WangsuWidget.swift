@@ -69,8 +69,7 @@ private struct CompactSpeedView: View {
     var color: Color
     var fontScale: Double
     var opacity: Double
-    /// 只剩一侧时把数字拆成两半分居摄像头左右，视觉上居中；
-    /// text 非空时显示 text 而不是整串
+    /// text 非空时显示完整整串，绝不拆分
     var text: String? = nil
     var body: some View {
         Text(text ?? islandSpeed(bps))
@@ -80,7 +79,7 @@ private struct CompactSpeedView: View {
             .contentTransition(.identity)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
-            .frame(minWidth: text == nil ? 54 : 0)
+            .frame(minWidth: 54, alignment: .center)
             .transaction { $0.animation = nil }
             .animation(nil, value: bps)
     }
@@ -103,12 +102,6 @@ private func laSingleColor(_ state: SpeedActivityAttributes.ContentState) -> Col
         return Color(speedHex: state.upColorHex)
     }
     return Color(speedHex: state.downColorHex)
-}
-private func laFirstHalf(_ text: String) -> String {
-    String(text.prefix((text.count + 1) / 2))
-}
-private func laSecondHalf(_ text: String) -> String {
-    String(text.dropFirst((text.count + 1) / 2))
 }
 struct SpeedLiveActivity: Widget {
     var body: some WidgetConfiguration {
@@ -145,51 +138,46 @@ struct SpeedLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    if !laSingleText(context.state).isEmpty {
-                        Text(laFirstHalf(laSingleText(context.state)))
-                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                            .foregroundStyle(laSingleColor(context.state).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .trailing)
-                    } else {
+                    if laSingleText(context.state).isEmpty {
                         Text(laUpText(context.state))
                             .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
                             .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .trailing)
+                            .frame(minWidth: 60, alignment: .center)
+                    }
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    if !laSingleText(context.state).isEmpty {
+                        Text(laSingleText(context.state))
+                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                            .foregroundStyle(laSingleColor(context.state).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    if !laSingleText(context.state).isEmpty {
-                        Text(laSecondHalf(laSingleText(context.state)))
-                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                            .foregroundStyle(laSingleColor(context.state).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .leading)
-                    } else {
+                    if laSingleText(context.state).isEmpty {
                         Text(laDownText(context.state))
                             .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
                             .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
-                            .frame(minWidth: 60, alignment: .leading)
+                            .frame(minWidth: 60, alignment: .center)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text("\(context.state.networkName) · \(String(format: "%.0f", context.state.fps)) FPS")
                         .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
                 }
             } compactLeading: {
                 if !laSingleText(context.state).isEmpty {
                     CompactSpeedView(bps: 0, color: laSingleColor(context.state),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity,
-                                     text: laFirstHalf(laSingleText(context.state)))
+                                     text: laSingleText(context.state))
                 } else if !laUpText(context.state).isEmpty {
                     CompactSpeedView(bps: context.state.upBytesPerSec,
                                      color: Color(speedHex: context.state.upColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
                 }
             } compactTrailing: {
-                if !laSingleText(context.state).isEmpty {
-                    CompactSpeedView(bps: 0, color: laSingleColor(context.state),
-                                     fontScale: context.state.fontScale, opacity: context.state.opacity,
-                                     text: laSecondHalf(laSingleText(context.state)))
-                } else if !laDownText(context.state).isEmpty {
+                if laSingleText(context.state).isEmpty && !laDownText(context.state).isEmpty {
                     CompactSpeedView(bps: context.state.downBytesPerSec,
                                      color: Color(speedHex: context.state.downColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
