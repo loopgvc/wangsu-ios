@@ -17,6 +17,7 @@
 		0000000000000000000000CD /* SharedSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000078 /* SharedSnapshot.swift */; };
 		0000000000000000000000CE /* SpeedActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000079 /* SpeedActivityAttributes.swift */; };
 		0000000000000000000000D3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006C /* Assets.xcassets */; };
+		0000000000000000000000D4 /* padding.txt in Resources */ = {isa = PBXBuildFile; fileRef = 0000000000000000000000FF /* padding.txt */; };
 		0000000000000000000000DE /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000084 /* WidgetKit.framework */; };
 		0000000000000000000000D0 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000090 /* ActivityKit.framework */; };
 		0000000000000000000000F0 /* WangsuWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006E /* WangsuWidgetBundle.swift */; };
@@ -66,6 +67,7 @@
 		00000000000000000000006A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Info.plist"; path = "Info.plist"; sourceTree = "<group>"; };
 		00000000000000000000006B /* Wangsu.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "Wangsu.entitlements"; path = "Wangsu.entitlements"; sourceTree = "<group>"; };
 		00000000000000000000006C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		0000000000000000000000FF /* padding.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = padding.txt; sourceTree = "<group>"; };
 		00000000000000000000006E /* WangsuWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WangsuWidgetBundle.swift"; path = "WangsuWidgetBundle.swift"; sourceTree = "<group>"; };
 		00000000000000000000006F /* WangsuWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WangsuWidget.swift"; path = "WangsuWidget.swift"; sourceTree = "<group>"; };
 		000000000000000000000070 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Info.plist"; path = "Info.plist"; sourceTree = "<group>"; };
@@ -120,6 +122,7 @@
 				00000000000000000000006D /* PiPWindow.swift */,
 				000000000000000000000075 /* SystemMonitor.swift */,
 				00000000000000000000006C /* Assets.xcassets */,
+				0000000000000000000000FF /* padding.txt */,
 				00000000000000000000006A /* Info.plist */,
 				00000000000000000000006B /* Wangsu.entitlements */,
 			);
@@ -237,6 +240,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0000000000000000000000D3 /* Assets.xcassets in Resources */,
+				0000000000000000000000D4 /* padding.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -341,7 +345,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Wangsu/Wangsu.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210200;
+				CURRENT_PROJECT_VERSION = 202612210405;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -364,7 +368,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Wangsu/Wangsu.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210200;
+				CURRENT_PROJECT_VERSION = 202612210405;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -388,7 +392,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = WangsuWidget/WangsuWidget.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210200;
+				CURRENT_PROJECT_VERSION = 202612210405;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WangsuWidget/Info.plist;
@@ -413,7 +417,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = WangsuWidget/WangsuWidget.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210200;
+				CURRENT_PROJECT_VERSION = 202612210405;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WangsuWidget/Info.plist;
