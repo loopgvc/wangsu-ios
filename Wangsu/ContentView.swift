@@ -4,7 +4,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0008"
+    static let display = "v1.0.20261221-0011"
 }
 
 struct ContentView: View {

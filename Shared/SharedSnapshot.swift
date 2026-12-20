@@ -52,14 +52,24 @@ extension Color {
     }
 }
 enum FormatSpeed {
+    /// 网速数字格式（主界面/LC封面版/真装版灵动岛/画中画/小组件共用这一处）：
+    /// 几百 KB/s 不显示小数（如 850 KB/s）；大于 1 MB/s 只留一位小数（如 1.2 MB/s），
+    /// 到两位数 MB 就只显示整数（如 15 MB/s），免得数字挤。
     static func speed(_ bytesPerSec: Double, mbps: Bool) -> String {
         if mbps {
             let v = bytesPerSec * 8 / 1_000_000
             return v >= 100 ? String(format: "%.0f Mbps", v) : String(format: "%.1f Mbps", v)
         }
         if bytesPerSec < 1024 { return String(format: "%.0f B/s", bytesPerSec) }
-        if bytesPerSec < 1024*1024 { return String(format: "%.1f KB/s", bytesPerSec/1024) }
-        return String(format: "%.2f MB/s", bytesPerSec/1024/1024)
+        let kb = bytesPerSec / 1024
+        // 不到 100 KB 保留一位小数；几百 KB 直接整数，不显示小数点
+        // （99.95 以上四舍五入会变成 100.0，提前按整数显示）
+        if kb < 99.95 { return String(format: "%.1f KB/s", kb) }
+        if kb < 1023.5 { return String(format: "%.0f KB/s", kb) }
+        let mb = kb / 1024
+        // 1 MB 以上只留一位小数，隐藏第二位；两位数 MB 只显示整数
+        if mb < 9.95 { return String(format: "%.1f MB/s", mb) }
+        return String(format: "%.0f MB/s", mb)
     }
     static func bytes(_ b: Double) -> String {
         if b < 1024 { return String(format: "%.0f B", b) }
