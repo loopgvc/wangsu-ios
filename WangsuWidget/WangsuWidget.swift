@@ -85,22 +85,51 @@ private struct CompactSpeedView: View {
             .animation(nil, value: bps)
     }
 }
+private func laUpText(_ state: SpeedActivityAttributes.ContentState) -> String {
+    (!state.hidden && state.displayMode.showUp) ? islandSpeed(state.upBytesPerSec) : ""
+}
+private func laDownText(_ state: SpeedActivityAttributes.ContentState) -> String {
+    (!state.hidden && state.displayMode.showDown) ? islandSpeed(state.downBytesPerSec) : ""
+}
+private func laSingleText(_ state: SpeedActivityAttributes.ContentState) -> String {
+    let u = laUpText(state)
+    let d = laDownText(state)
+    if !u.isEmpty && d.isEmpty { return u }
+    if u.isEmpty && !d.isEmpty { return d }
+    return ""
+}
+private func laSingleColor(_ state: SpeedActivityAttributes.ContentState) -> Color {
+    if !laUpText(state).isEmpty && laDownText(state).isEmpty {
+        return Color(speedHex: state.upColorHex)
+    }
+    return Color(speedHex: state.downColorHex)
+}
+private func laFirstHalf(_ text: String) -> String {
+    String(text.prefix((text.count + 1) / 2))
+}
+private func laSecondHalf(_ text: String) -> String {
+    String(text.dropFirst((text.count + 1) / 2))
+}
 struct SpeedLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SpeedActivityAttributes.self) { context in
-            // 锁屏：左上传右下载，大小/透明度跟设置走
             HStack(spacing: 16) {
                 VStack(alignment: .leading) {
                     Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
-                    if !context.state.hidden && context.state.displayMode.showUp {
-                        Text(islandSpeed(context.state.upBytesPerSec))
+                    if !laUpText(context.state).isEmpty && !laDownText(context.state).isEmpty {
+                        HStack(spacing: 16) {
+                            Text(laUpText(context.state))
+                                .font(.system(size: 20 * context.state.fontScale, weight: .bold))
+                                .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
+                            Text(laDownText(context.state))
+                                .font(.system(size: 20 * context.state.fontScale, weight: .bold))
+                                .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
+                        }.frame(maxWidth: .infinity, alignment: .center)
+                    } else if !laSingleText(context.state).isEmpty {
+                        Text(laSingleText(context.state))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                            .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
-                    }
-                    if !context.state.hidden && context.state.displayMode.showDown {
-                        Text(islandSpeed(context.state.downBytesPerSec))
-                            .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                            .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
+                            .foregroundStyle(laSingleColor(context.state).opacity(context.state.opacity)).monospacedDigit()
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
                 Spacer()
@@ -116,29 +145,51 @@ struct SpeedLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(!context.state.hidden && context.state.displayMode.showUp ? islandSpeed(context.state.upBytesPerSec) : "")
-                        .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                        .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
+                    if !laSingleText(context.state).isEmpty {
+                        Text(laFirstHalf(laSingleText(context.state)))
+                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                            .foregroundStyle(laSingleColor(context.state).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
+                            .frame(minWidth: 60, alignment: .trailing)
+                    } else {
+                        Text(laUpText(context.state))
+                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                            .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
+                            .frame(minWidth: 60, alignment: .trailing)
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(!context.state.hidden && context.state.displayMode.showDown ? islandSpeed(context.state.downBytesPerSec) : "")
-                        .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                        .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
+                    if !laSingleText(context.state).isEmpty {
+                        Text(laSecondHalf(laSingleText(context.state)))
+                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                            .foregroundStyle(laSingleColor(context.state).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
+                            .frame(minWidth: 60, alignment: .leading)
+                    } else {
+                        Text(laDownText(context.state))
+                            .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                            .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
+                            .frame(minWidth: 60, alignment: .leading)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text("\(context.state.networkName) · \(String(format: "%.0f", context.state.fps)) FPS")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } compactLeading: {
-                // 紧凑态左边上传：一行 850K/s 无箭头（横屏隐藏/只看下载时不显示）
-                if !context.state.hidden && context.state.displayMode.showUp {
+                if !laSingleText(context.state).isEmpty {
+                    CompactSpeedView(bps: 0, color: laSingleColor(context.state),
+                                     fontScale: context.state.fontScale, opacity: context.state.opacity,
+                                     text: laFirstHalf(laSingleText(context.state)))
+                } else if !laUpText(context.state).isEmpty {
                     CompactSpeedView(bps: context.state.upBytesPerSec,
                                      color: Color(speedHex: context.state.upColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
                 }
             } compactTrailing: {
-                // 紧凑态右边下载：一行 1M/s 无箭头（横屏隐藏/只看上传时不显示）
-                if !context.state.hidden && context.state.displayMode.showDown {
+                if !laSingleText(context.state).isEmpty {
+                    CompactSpeedView(bps: 0, color: laSingleColor(context.state),
+                                     fontScale: context.state.fontScale, opacity: context.state.opacity,
+                                     text: laSecondHalf(laSingleText(context.state)))
+                } else if !laDownText(context.state).isEmpty {
                     CompactSpeedView(bps: context.state.downBytesPerSec,
                                      color: Color(speedHex: context.state.downColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
