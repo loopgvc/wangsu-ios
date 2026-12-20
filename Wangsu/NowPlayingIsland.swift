@@ -120,27 +120,59 @@ final class NowPlayingIsland: ObservableObject {
             MPNowPlayingInfoPropertyPlaybackRate: 1.0,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
         ]
-        info[MPMediaItemPropertyArtwork] = Self.artwork
+        // 紧凑态灵动岛不显示歌名，只显示封面缩略图+波形，
+        // 所以把网速数字画进封面，每秒重画，岛上左边小图就能看数字
+        info[MPMediaItemPropertyArtwork] = Self.artwork(down: v.down, up: v.up, mbps: v.mbps)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = .playing
     }
 
-    private static let artwork: MPMediaItemArtwork = {
-        let size = CGSize(width: 200, height: 200)
+    /// 把上下行数字画进封面：↓大字一行、↑大字一行、单位小字垫底。
+    /// 紧凑态缩略图很小，字必须够大够粗，深底亮字才看得清。
+    private static func artwork(down: Double, up: Double, mbps: Bool) -> MPMediaItemArtwork {
+        let size = CGSize(width: 400, height: 400)
+        func parts(_ bps: Double) -> (value: String, unit: String) {
+            let s = FormatSpeed.speed(bps, mbps: mbps)
+            let split = s.split(separator: " ", maxSplits: 1)
+            return (String(split.first ?? "0"), split.count > 1 ? String(split[1]) : "")
+        }
+        let d = parts(down), u = parts(up)
         let image = UIGraphicsImageRenderer(size: size).image { ctx in
-            UIColor(red: 0.04, green: 0.10, blue: 0.16, alpha: 1).setFill()
+            UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-            let text = "网速" as NSString
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 64, weight: .bold),
-                .foregroundColor: UIColor.systemCyan,
+
+            func drawLine(_ text: String, color: UIColor, centerY: CGFloat) {
+                var fontSize: CGFloat = 150
+                var attrs: [NSAttributedString.Key: Any] = [:]
+                var ts = CGSize.zero
+                // 数字长了自动缩字，保证整行塞进封面宽度
+                repeat {
+                    attrs = [
+                        .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy),
+                        .foregroundColor: color,
+                    ]
+                    ts = (text as NSString).size(withAttributes: attrs)
+                    fontSize -= 10
+                } while ts.width > size.width - 24 && fontSize > 40
+                (text as NSString).draw(
+                    at: CGPoint(x: (size.width - ts.width) / 2, y: centerY - ts.height / 2),
+                    withAttributes: attrs)
+            }
+
+            drawLine("↓\(d.value)", color: .systemCyan, centerY: 105)
+            drawLine("↑\(u.value)", color: .systemGreen, centerY: 255)
+
+            let unit = (d.unit == u.unit ? d.unit : "\(d.unit) / \(u.unit)") as NSString
+            let unitAttrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 52, weight: .bold),
+                .foregroundColor: UIColor.white.withAlphaComponent(0.85),
             ]
-            let ts = text.size(withAttributes: attrs)
-            text.draw(at: CGPoint(x: (size.width - ts.width) / 2,
-                                  y: (size.height - ts.height) / 2), withAttributes: attrs)
+            let us = unit.size(withAttributes: unitAttrs)
+            unit.draw(at: CGPoint(x: (size.width - us.width) / 2, y: size.height - us.height - 18),
+                      withAttributes: unitAttrs)
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }
-    }()
+    }
 
     // MARK: 远程控制（灵动岛/锁屏上的播放暂停按钮）
     private func registerRemoteCommands() {
