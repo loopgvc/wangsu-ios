@@ -3,7 +3,7 @@ import SwiftUI
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261220-2330"
+    static let display = "v1.0.20261220-2339"
 }
 
 struct ContentView: View {
@@ -29,12 +29,14 @@ struct ContentView: View {
             net.islandMbps = useMbps
             net.island.fontScale = islandFontScale
             net.island.opacity = islandOpacity
+            net.liveFontScale = islandFontScale
+            net.liveOpacity = islandOpacity
         }
         .onChange(of: fpsMon.fps) { _, v in net.setFPS(v) }
         .onChange(of: interval) { _, v in net.refreshInterval = v }
         .onChange(of: useMbps) { _, v in net.islandMbps = v }
-        .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork() }
-        .onChange(of: islandOpacity) { _, v in net.island.opacity = v; net.island.refreshArtwork() }
+        .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork(); net.liveFontScale = v; net.refreshLiveActivity() }
+        .onChange(of: islandOpacity) { _, v in net.island.opacity = v; net.island.refreshArtwork(); net.liveOpacity = v; net.refreshLiveActivity() }
     }
 
     // MARK: 网速页

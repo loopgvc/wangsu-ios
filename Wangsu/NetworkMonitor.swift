@@ -43,6 +43,9 @@ final class NetworkMonitor: ObservableObject {
     let island = NowPlayingIsland()
     @Published var islandOn: Bool = false
     var islandMbps: Bool = false
+    /// 真装版灵动岛数字大小/透明度，跟设置页滑杆同步
+    var liveFontScale: Double = 1.0
+    var liveOpacity: Double = 1.0
 
     var refreshInterval: Double = 1.0 { didSet { restartTimer() } }
     private var timer: Timer?
@@ -240,7 +243,8 @@ final class NetworkMonitor: ObservableObject {
             let attrs = SpeedActivityAttributes(title: "实时网速")
             let state = SpeedActivityAttributes.ContentState(
                 downBytesPerSec: downRate, upBytesPerSec: upRate,
-                networkName: networkName, fps: fpsValue, updatedAt: Date())
+                networkName: networkName, fps: fpsValue, updatedAt: Date(),
+                fontScale: liveFontScale, opacity: liveOpacity)
             do {
                 activity = try Activity.request(attributes: attrs,
                     content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(30)),
@@ -252,12 +256,14 @@ final class NetworkMonitor: ObservableObject {
         }
         #endif
     }
+    func refreshLiveActivity() { updateLiveActivity() }
     private func updateLiveActivity() {
         #if canImport(ActivityKit)
         guard liveActivityOn, let a = activity else { return }
         let state = SpeedActivityAttributes.ContentState(
             downBytesPerSec: downRate, upBytesPerSec: upRate,
-            networkName: networkName, fps: fpsValue, updatedAt: Date())
+            networkName: networkName, fps: fpsValue, updatedAt: Date(),
+            fontScale: liveFontScale, opacity: liveOpacity)
         Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(30))) }
         #endif
     }

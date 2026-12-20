@@ -47,17 +47,23 @@ struct WangsuWidget: Widget {
 }
 
 #if canImport(ActivityKit)
+/// 小于 1KB/s 显示 --，不显示具体小数字
+private func islandSpeed(_ bps: Double) -> String {
+    bps < 1024 ? "--" : FormatSpeed.speed(bps, mbps: false)
+}
 struct SpeedLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SpeedActivityAttributes.self) { context in
-            // 锁屏
+            // 锁屏：左上传右下载，大小/透明度跟设置走
             HStack(spacing: 16) {
                 VStack(alignment: .leading) {
                     Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
-                    Text("↓ \(FormatSpeed.speed(context.state.downBytesPerSec, mbps: false))")
-                        .font(.title3.bold()).foregroundStyle(.cyan).monospacedDigit()
-                    Text("↑ \(FormatSpeed.speed(context.state.upBytesPerSec, mbps: false))")
-                        .font(.title3.bold()).foregroundStyle(.orange).monospacedDigit()
+                    Text("↑ \(islandSpeed(context.state.upBytesPerSec))")
+                        .font(.system(size: 20 * context.state.fontScale, weight: .bold))
+                        .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
+                    Text("↓ \(islandSpeed(context.state.downBytesPerSec))")
+                        .font(.system(size: 20 * context.state.fontScale, weight: .bold))
+                        .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
                 }
                 Spacer()
                 VStack {
@@ -71,23 +77,29 @@ struct SpeedLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text("↓\(FormatSpeed.speed(context.state.downBytesPerSec, mbps: false))")
-                        .foregroundStyle(.cyan).monospacedDigit()
+                    Text("↑\(islandSpeed(context.state.upBytesPerSec))")
+                        .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                        .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("↑\(FormatSpeed.speed(context.state.upBytesPerSec, mbps: false))")
-                        .foregroundStyle(.orange).monospacedDigit()
+                    Text("↓\(islandSpeed(context.state.downBytesPerSec))")
+                        .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
+                        .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text("\(context.state.networkName) · \(String(format: "%.0f", context.state.fps)) FPS")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } compactLeading: {
-                Text("↓\(FormatSpeed.speed(context.state.downBytesPerSec, mbps: false))")
-                    .font(.caption).foregroundStyle(.cyan).monospacedDigit()
+                // 紧凑态左边上传
+                Text("↑\(islandSpeed(context.state.upBytesPerSec))")
+                    .font(.system(size: 12 * context.state.fontScale, weight: .semibold))
+                    .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
             } compactTrailing: {
-                Text("↑\(FormatSpeed.speed(context.state.upBytesPerSec, mbps: false))")
-                    .font(.caption).foregroundStyle(.orange).monospacedDigit()
+                // 紧凑态右边下载
+                Text("↓\(islandSpeed(context.state.downBytesPerSec))")
+                    .font(.system(size: 12 * context.state.fontScale, weight: .semibold))
+                    .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
             } minimal: {
                 Image(systemName: "speedometer").foregroundStyle(.cyan)
             }
