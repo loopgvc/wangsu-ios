@@ -31,6 +31,19 @@ final class PiPWindow: NSObject, ObservableObject {
     private var timer: Timer?
     private var segmentFiles: [(url: URL, date: Date)] = []
     private var generating = false
+    // 无声音频保活：片段只有视频轨、播放器又静音时，切桌面后系统会挂起
+    // 进程，定时器停了队列播完画中画就消失。跟灵动岛一样循环无声音频，
+    // 后台也能继续生成片段喂队列。
+    private let engine = AVAudioEngine()
+    private let silentNode = AVAudioPlayerNode()
+    private var possibleObservation: NSKeyValueObservation?
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    /// 现在就想进画中画（刚开启/正切后台）；点画中画回到软件后置 false，
+    /// 只留内嵌预览，下次切后台再自动进，避免在软件里反复弹小窗。
+    private var wantsPiPNow = false
+    /// 画中画正在停止（用户关掉/点回软件）时禁止定时器抢着重启
+    private var suppressRestart = false
+    private var restoringToApp = false
 
     private var frameWidth: Int { Int(640 * windowScale) }
     private var frameHeight: Int { Int(200 * windowScale) }
@@ -45,13 +58,18 @@ final class PiPWindow: NSObject, ObservableObject {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .moviePlayback)
             try session.setActive(true)
+            try startSilentLoop()
         } catch {
             errorMessage = "开启失败：\(error.localizedDescription)"
             return
         }
         errorMessage = nil
         DeviceOrientationMonitor.shared.start()
+        wantsPiPNow = true
+        suppressRestart = false
+        restoringToApp = false
         isOn = true
+        observeLifecycle()
         Task { await startAsync() }
     }
 
@@ -64,7 +82,10 @@ final class PiPWindow: NSObject, ObservableObject {
         }
         let queue = AVQueuePlayer(items: [AVPlayerItem(url: first)])
         queue.actionAtItemEnd = .advance
-        queue.isMuted = true
+        // 不能 isMuted：静音的纯视频播放切后台会被系统停掉，音量 0 即可
+        queue.isMuted = false
+        queue.volume = 0
+        queue.preventsDisplaySleepDuringVideoPlayback = false
         player = queue
         attachHostView(player: queue)
         guard let layer = playerLayer else { teardown(); return }
@@ -72,24 +93,45 @@ final class PiPWindow: NSObject, ObservableObject {
         c.delegate = self
         c.canStartPictureInPictureAutomaticallyFromInline = true
         controller = c
+        // isPictureInPicturePossible 变真之前调 startPictureInPicture 是
+        // 无声无息没反应的（只剩内嵌预览、切桌面就没了），必须等就绪再启动，
+        // 定时器里也会重试兜底。
+        possibleObservation = c.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.tryStartPiP() }
+        }
         queue.play()
         if let second = await makeSegment() {
             queue.insert(AVPlayerItem(url: second), after: nil)
         }
         startTimer()
-        DispatchQueue.main.async { [weak self] in
-            self?.controller?.startPictureInPicture()
-        }
+        tryStartPiP()
+    }
+
+    /// 就绪了才启动画中画；没就绪等 KVO/定时器重试，不硬调
+    private func tryStartPiP() {
+        guard isOn, wantsPiPNow, !suppressRestart,
+              let c = controller, !c.isPictureInPictureActive,
+              c.isPictureInPicturePossible else { return }
+        if player?.rate == 0 { player?.play() }
+        c.startPictureInPicture()
     }
 
     func stop() {
+        wantsPiPNow = false
+        suppressRestart = true
         controller?.stopPictureInPicture()
         teardown()
     }
 
     private func teardown() {
         isOn = false
+        wantsPiPNow = false
         timer?.invalidate(); timer = nil
+        possibleObservation?.invalidate(); possibleObservation = nil
+        for o in lifecycleObservers { NotificationCenter.default.removeObserver(o) }
+        lifecycleObservers = []
+        silentNode.stop()
+        engine.stop()
         player?.pause()
         player?.removeAllItems()
         player = nil
@@ -100,6 +142,78 @@ final class PiPWindow: NSObject, ObservableObject {
         controller = nil
         for f in segmentFiles { try? FileManager.default.removeItem(at: f.url) }
         segmentFiles = []
+    }
+
+    // MARK: 无声音频保活（同灵动岛办法，后台定时器才能继续喂片段）
+    private func startSilentLoop() throws {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2) else {
+            throw NSError(domain: "wangsu.pip", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "音频格式创建失败"])
+        }
+        let frames: AVAudioFrameCount = 44100
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+            throw NSError(domain: "wangsu.pip", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "音频缓冲创建失败"])
+        }
+        buffer.frameLength = frames
+        if let channels = buffer.floatChannelData {
+            for ch in 0..<Int(format.channelCount) {
+                memset(channels[ch], 0, Int(frames) * MemoryLayout<Float>.stride)
+            }
+        }
+        if silentNode.engine == nil {
+            engine.attach(silentNode)
+            engine.connect(silentNode, to: engine.mainMixerNode, format: format)
+        }
+        engine.mainMixerNode.outputVolume = 0
+        if !engine.isRunning { try engine.start() }
+        silentNode.stop()
+        silentNode.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+        silentNode.play()
+    }
+
+    /// 切后台前就把画中画顶起来（自动进画中画也要靠内嵌播放中），
+    /// 回前台只恢复播放，不主动弹小窗。
+    private func observeLifecycle() {
+        guard lifecycleObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        lifecycleObservers.append(center.addObserver(
+            forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isOn else { return }
+                self.wantsPiPNow = true
+                self.suppressRestart = false
+                if self.player?.rate == 0 { self.player?.play() }
+                self.tryStartPiP()
+            }
+        })
+        lifecycleObservers.append(center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isOn else { return }
+                self.wantsPiPNow = true
+                if self.player?.rate == 0 { self.player?.play() }
+                self.tryStartPiP()
+            }
+        })
+        lifecycleObservers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt ?? 0
+            let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
+            Task { @MainActor in
+                guard let self, self.isOn,
+                      AVAudioSession.InterruptionType(rawValue: raw) == .ended,
+                      shouldResume else { return }
+                try? AVAudioSession.sharedInstance().setActive(true)
+                if !self.engine.isRunning { try? self.engine.start() }
+                self.silentNode.play()
+                self.player?.play()
+            }
+        })
     }
 
     /// 设置改了：下一段（1 秒内）自动按新设置生成，不用特殊处理
@@ -136,7 +250,12 @@ final class PiPWindow: NSObject, ObservableObject {
     }
 
     private func enqueueNextSegment() async {
-        guard isOn, let player, !generating else { return }
+        guard isOn, let player else { return }
+        // 每秒重试启动画中画（就绪晚/切后台时没顶起来都能补上），
+        // 播放停了/队列空了也在这里拉回来，别让小窗播完消失
+        tryStartPiP()
+        if player.rate == 0, player.currentItem != nil { player.play() }
+        guard !generating else { return }
         // 队列里已有 3 段就先不加，避免数字滞后太多
         guard player.items().count < 3 else { return }
         if let url = await makeSegment() {
@@ -224,8 +343,8 @@ final class PiPWindow: NSObject, ObservableObject {
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                     | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        ctx.translateBy(x: 0, y: CGFloat(height))
-        ctx.scaleBy(x: 1, y: -1)
+        // 不要再上下翻转：之前加了 translate+scale(y:-1)，实测数字整个
+        // 上下镜像倒置（单位跑到上面）。直接画就是正的。
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
         return pixelBuffer
     }
@@ -307,16 +426,50 @@ extension PiPWindow: AVPictureInPictureControllerDelegate {
         _ pictureInPictureController: AVPictureInPictureController) {
         Task { @MainActor [weak self] in self?.isOn = true }
     }
+    nonisolated func pictureInPictureControllerWillStopPictureInPicture(
+        _ pictureInPictureController: AVPictureInPictureController) {
+        // 正在停止时别让定时器抢着重启（用户关小窗会被立刻顶回来）
+        Task { @MainActor [weak self] in self?.suppressRestart = true }
+    }
+    nonisolated func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        // 点小窗回到软件：只收回内嵌预览保持开启，下次切桌面再自动进画中画
+        Task { @MainActor [weak self] in
+            self?.restoringToApp = true
+            self?.wantsPiPNow = false
+        }
+        completionHandler(true)
+    }
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController) {
-        Task { @MainActor [weak self] in self?.teardown() }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if self.restoringToApp {
+                self.restoringToApp = false
+                self.suppressRestart = false
+                self.wantsPiPNow = false
+                if self.isOn, self.player?.rate == 0 { self.player?.play() }
+            } else {
+                self.teardown()
+            }
+        }
     }
     nonisolated func pictureInPictureController(
         _ pictureInPictureController: AVPictureInPictureController,
         failedToStartPictureInPictureWithError error: Error) {
         Task { @MainActor [weak self] in
-            self?.errorMessage = "画中画开启失败：\(error.localizedDescription)"
-            self?.teardown()
+            guard let self else { return }
+            if UIApplication.shared.applicationState == .active {
+                self.errorMessage = "画中画开启失败：\(error.localizedDescription)"
+                self.teardown()
+            } else {
+                // 后台启动被系统拒绝时别整组拆掉：保持内嵌播放和保活，
+                // 下次切后台再自动进；先停重试免得每秒失败刷屏
+                self.suppressRestart = true
+                self.wantsPiPNow = false
+                if self.player?.rate == 0 { self.player?.play() }
+            }
         }
     }
 }
