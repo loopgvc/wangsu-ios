@@ -21,10 +21,10 @@ struct Provider: TimelineProvider {
 }
 struct WangsuWidgetView: View {
     var entry: SpeedEntry
+    // 小于 1K/s 直接隐藏不显示 --；只剩一侧时居中，两侧都隐藏只剩空白
+    private var down: String { FormatSpeed.compact(entry.snap.downBytesPerSec) }
+    private var up: String { FormatSpeed.compact(entry.snap.upBytesPerSec) }
     var body: some View {
-        // 小于 1K/s 直接隐藏不显示 --；只剩一侧时居中，两侧都隐藏只剩空白
-        let down = FormatSpeed.compact(entry.snap.downBytesPerSec)
-        let up = FormatSpeed.compact(entry.snap.upBytesPerSec)
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.snap.networkName).font(.caption).foregroundStyle(.secondary)
             if !down.isEmpty && !up.isEmpty {
@@ -40,7 +40,7 @@ struct WangsuWidgetView: View {
                 Text(up).font(.headline).foregroundStyle(.orange).monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            Text("今日 下载 \(FormatSpeed.bytes(entry.snap.todayDown)) 上传 \(FormatSpeed.bytes(entry.snap.todayUp))")
+            Text("今日 上传 \(FormatSpeed.bytes(entry.snap.todayUp)) 下载 \(FormatSpeed.bytes(entry.snap.todayDown))")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

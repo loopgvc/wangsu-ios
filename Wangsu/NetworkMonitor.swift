@@ -289,9 +289,11 @@ final class NetworkMonitor: ObservableObject {
         wifiDownRate = wifi.down / dt; wifiUpRate = wifi.up / dt
         cellDownRate = cell.down / dt; cellUpRate = cell.up / dt
         vpnDownRate = vpn.down / dt; vpnUpRate = vpn.up / dt
-        // 总网速只算物理网卡，VPN 隧道单独显示，避免重复计数
-        downRate = wifiDownRate + cellDownRate
-        upRate = wifiUpRate + cellUpRate
+        // 总网速取物理网卡与 VPN 隧道较大者：开圈X 时流量走隧道、
+        // 物理网卡计数可能为零，只算物理网卡主数字会空着（用户截图
+        // 隧道 1K/s 主数字 --）。取 max 不重复计数，隧道行仍单独显示。
+        downRate = max(wifiDownRate + cellDownRate, vpnDownRate)
+        upRate = max(wifiUpRate + cellUpRate, vpnUpRate)
         peakDown = max(peakDown, downRate); peakUp = max(peakUp, upRate)
         sessionDown += wifi.down + cell.down
         sessionUp += wifi.up + cell.up
