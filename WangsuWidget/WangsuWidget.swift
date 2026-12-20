@@ -88,32 +88,36 @@ private struct CompactSpeedView: View {
     }
 }
 struct SpeedLiveActivity: Widget {
+    private func upText(_ state: SpeedActivityAttributes.ContentState) -> String {
+        (!state.hidden && state.displayMode.showUp) ? islandSpeed(state.upBytesPerSec) : ""
+    }
+    private func downText(_ state: SpeedActivityAttributes.ContentState) -> String {
+        (!state.hidden && state.displayMode.showDown) ? islandSpeed(state.downBytesPerSec) : ""
+    }
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SpeedActivityAttributes.self) { context in
             // 锁屏：左上传右下载，大小/透明度跟设置走
             HStack(spacing: 16) {
-                let upText = (!context.state.hidden && context.state.displayMode.showUp) ? islandSpeed(context.state.upBytesPerSec) : ""
-                let downText = (!context.state.hidden && context.state.displayMode.showDown) ? islandSpeed(context.state.downBytesPerSec) : ""
                 VStack(alignment: .leading) {
                     Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
-                    if !upText.isEmpty && !downText.isEmpty {
+                    if !upText(context.state).isEmpty && !downText(context.state).isEmpty {
                         // 整组居中
                         HStack(spacing: 16) {
-                            Text(upText)
+                            Text(upText(context.state))
                                 .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                                 .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
-                            Text(downText)
+                            Text(downText(context.state))
                                 .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                                 .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
                         }.frame(maxWidth: .infinity, alignment: .center)
-                    } else if !upText.isEmpty {
+                    } else if !upText(context.state).isEmpty {
                         // 只剩一侧：居中
-                        Text(upText)
+                        Text(upText(context.state))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                             .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
                             .frame(maxWidth: .infinity, alignment: .center)
-                    } else if !downText.isEmpty {
-                        Text(downText)
+                    } else if !downText(context.state).isEmpty {
+                        Text(downText(context.state))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
                             .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -143,8 +147,6 @@ struct SpeedLiveActivity: Widget {
             let splitAt = singleText.index(singleText.startIndex,
                                            offsetBy: (singleText.count + 1) / 2)
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                }
                 DynamicIslandExpandedRegion(.center) {
                     // 永远整组居中：两侧都有拼一组，只剩一侧单个居中
                     if !singleText.isEmpty {
@@ -161,8 +163,6 @@ struct SpeedLiveActivity: Widget {
                                 .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit().contentTransition(.identity)
                         }
                     }
-                }
-                DynamicIslandExpandedRegion(.trailing) {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text("\(context.state.networkName) · \(String(format: "%.0f", context.state.fps)) FPS")
