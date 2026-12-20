@@ -1,0 +1,458 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0000000000000000000000C9 /* WangsuApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000065 /* WangsuApp.swift */; };
+		0000000000000000000000CA /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000066 /* ContentView.swift */; };
+		0000000000000000000000CB /* NetworkMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000067 /* NetworkMonitor.swift */; };
+		0000000000000000000000CC /* FPSMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000068 /* FPSMonitor.swift */; };
+		0000000000000000000000CF /* NowPlayingIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000069 /* NowPlayingIsland.swift */; };
+		0000000000000000000000CD /* SharedSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000078 /* SharedSnapshot.swift */; };
+		0000000000000000000000CE /* SpeedActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000079 /* SpeedActivityAttributes.swift */; };
+		0000000000000000000000D3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006C /* Assets.xcassets */; };
+		0000000000000000000000DE /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000084 /* WidgetKit.framework */; };
+		0000000000000000000000D0 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000090 /* ActivityKit.framework */; };
+		0000000000000000000000F0 /* WangsuWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006E /* WangsuWidgetBundle.swift */; };
+		0000000000000000000000F1 /* WangsuWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006F /* WangsuWidget.swift */; };
+		0000000000000000000000F2 /* SharedSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000078 /* SharedSnapshot.swift */; };
+		0000000000000000000000F3 /* SpeedActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000079 /* SpeedActivityAttributes.swift */; };
+		0000000000000000000000FA /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000072 /* Assets.xcassets */; };
+		000000000000000000000104 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000084 /* WidgetKit.framework */; };
+		000000000000000000000110 /* ActivityKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 000000000000000000000090 /* ActivityKit.framework */; };
+		0000000000000000000000E6 /* WangsuWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 000000000000000000000015 /* WangsuWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		000000000000000000000029 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 00000000000000000000000B;
+			remoteInfo = WangsuWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		000000000000000000000021 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				0000000000000000000000E6 /* WangsuWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		000000000000000000000014 /* Wangsu.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; name = "Wangsu.app"; path = "Wangsu.app"; sourceTree = "BUILT_PRODUCTS_DIR"; };
+		000000000000000000000015 /* WangsuWidget.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; name = "WangsuWidget.appex"; path = "WangsuWidget.appex"; sourceTree = "BUILT_PRODUCTS_DIR"; };
+		000000000000000000000065 /* WangsuApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WangsuApp.swift"; path = "WangsuApp.swift"; sourceTree = "<group>"; };
+		000000000000000000000066 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ContentView.swift"; path = "ContentView.swift"; sourceTree = "<group>"; };
+		000000000000000000000067 /* NetworkMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "NetworkMonitor.swift"; path = "NetworkMonitor.swift"; sourceTree = "<group>"; };
+		000000000000000000000068 /* FPSMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FPSMonitor.swift"; path = "FPSMonitor.swift"; sourceTree = "<group>"; };
+		000000000000000000000069 /* NowPlayingIsland.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "NowPlayingIsland.swift"; path = "NowPlayingIsland.swift"; sourceTree = "<group>"; };
+		00000000000000000000006A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Info.plist"; path = "Info.plist"; sourceTree = "<group>"; };
+		00000000000000000000006B /* Wangsu.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "Wangsu.entitlements"; path = "Wangsu.entitlements"; sourceTree = "<group>"; };
+		00000000000000000000006C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		00000000000000000000006E /* WangsuWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WangsuWidgetBundle.swift"; path = "WangsuWidgetBundle.swift"; sourceTree = "<group>"; };
+		00000000000000000000006F /* WangsuWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WangsuWidget.swift"; path = "WangsuWidget.swift"; sourceTree = "<group>"; };
+		000000000000000000000070 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Info.plist"; path = "Info.plist"; sourceTree = "<group>"; };
+		000000000000000000000071 /* WangsuWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "WangsuWidget.entitlements"; path = "WangsuWidget.entitlements"; sourceTree = "<group>"; };
+		000000000000000000000072 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "Assets.xcassets"; sourceTree = "<group>"; };
+		000000000000000000000078 /* SharedSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SharedSnapshot.swift"; path = "SharedSnapshot.swift"; sourceTree = "<group>"; };
+		000000000000000000000079 /* SpeedActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SpeedActivityAttributes.swift"; path = "SpeedActivityAttributes.swift"; sourceTree = "<group>"; };
+		000000000000000000000084 /* WidgetKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = "WidgetKit.framework"; path = "System/Library/Frameworks/WidgetKit.framework"; sourceTree = "SDKROOT"; };
+		000000000000000000000090 /* ActivityKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = "ActivityKit.framework"; path = "System/Library/Frameworks/ActivityKit.framework"; sourceTree = "SDKROOT"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		00000000000000000000001F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0000000000000000000000DE /* WidgetKit.framework in Frameworks */,
+				0000000000000000000000D0 /* ActivityKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000023 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				000000000000000000000104 /* WidgetKit.framework in Frameworks */,
+				000000000000000000000110 /* ActivityKit.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		000000000000000000000002 /*  */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000004 /* Wangsu */,
+				000000000000000000000005 /* WangsuWidget */,
+				000000000000000000000006 /* Shared */,
+				000000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		000000000000000000000004 /* Wangsu */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000065 /* WangsuApp.swift */,
+				000000000000000000000066 /* ContentView.swift */,
+				000000000000000000000067 /* NetworkMonitor.swift */,
+				000000000000000000000068 /* FPSMonitor.swift */,
+				000000000000000000000069 /* NowPlayingIsland.swift */,
+				00000000000000000000006C /* Assets.xcassets */,
+				00000000000000000000006A /* Info.plist */,
+				00000000000000000000006B /* Wangsu.entitlements */,
+			);
+			path = Wangsu;
+			sourceTree = "<group>";
+		};
+		000000000000000000000005 /* WangsuWidget */ = {
+			isa = PBXGroup;
+			children = (
+				00000000000000000000006E /* WangsuWidgetBundle.swift */,
+				00000000000000000000006F /* WangsuWidget.swift */,
+				000000000000000000000072 /* Assets.xcassets */,
+				000000000000000000000070 /* Info.plist */,
+				000000000000000000000071 /* WangsuWidget.entitlements */,
+			);
+			path = WangsuWidget;
+			sourceTree = "<group>";
+		};
+		000000000000000000000006 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000078 /* SharedSnapshot.swift */,
+				000000000000000000000079 /* SpeedActivityAttributes.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		000000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				000000000000000000000014 /* Wangsu.app */,
+				000000000000000000000015 /* WangsuWidget.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		00000000000000000000000A /* Wangsu */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000033 /* Build configuration list for PBXNativeTarget "Wangsu" */;
+			buildPhases = (
+				00000000000000000000001E /* Sources */,
+				00000000000000000000001F /* Frameworks */,
+				000000000000000000000020 /* Resources */,
+				000000000000000000000021 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				000000000000000000000028 /* PBXTargetDependency */,
+			);
+			name = Wangsu;
+			productName = Wangsu;
+			productReference = 000000000000000000000014 /* Wangsu.app */;
+			productType = "com.apple.product-type.application";
+		};
+		00000000000000000000000B /* WangsuWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000034 /* Build configuration list for PBXNativeTarget "WangsuWidget" */;
+			buildPhases = (
+				000000000000000000000022 /* Sources */,
+				000000000000000000000023 /* Frameworks */,
+				000000000000000000000024 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WangsuWidget;
+			productName = WangsuWidget;
+			productReference = 000000000000000000000015 /* WangsuWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		000000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					00000000000000000000000A = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					00000000000000000000000B = {
+						CreatedOnToolsVersion = 15.0;
+					};
+				};
+			};
+			buildConfigurationList = 000000000000000000000032 /* Build configuration list for PBXProject "Wangsu" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 000000000000000000000002;
+			productRefGroup = 000000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				00000000000000000000000A /* Wangsu */,
+				00000000000000000000000B /* WangsuWidget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		000000000000000000000020 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0000000000000000000000D3 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000024 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0000000000000000000000FA /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		00000000000000000000001E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0000000000000000000000C9 /* WangsuApp.swift in Sources */,
+				0000000000000000000000CA /* ContentView.swift in Sources */,
+				0000000000000000000000CB /* NetworkMonitor.swift in Sources */,
+				0000000000000000000000CC /* FPSMonitor.swift in Sources */,
+				0000000000000000000000CF /* NowPlayingIsland.swift in Sources */,
+				0000000000000000000000CD /* SharedSnapshot.swift in Sources */,
+				0000000000000000000000CE /* SpeedActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000022 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0000000000000000000000F0 /* WangsuWidgetBundle.swift in Sources */,
+				0000000000000000000000F1 /* WangsuWidget.swift in Sources */,
+				0000000000000000000000F2 /* SharedSnapshot.swift in Sources */,
+				0000000000000000000000F3 /* SpeedActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		000000000000000000000028 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 00000000000000000000000B /* WangsuWidget */;
+			targetProxy = 000000000000000000000029 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		00000000000000000000003C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				GCC_OPTIMIZATION_LEVEL = 0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		00000000000000000000003D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		00000000000000000000003E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Wangsu/Wangsu.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 202612202159;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Wangsu/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ksi.wangsu;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		00000000000000000000003F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Wangsu/Wangsu.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 202612202159;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Wangsu/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ksi.wangsu;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+		000000000000000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = WangsuWidget/WangsuWidget.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 202612202159;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = WangsuWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ksi.wangsu.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		000000000000000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_ENTITLEMENTS = WangsuWidget/WangsuWidget.entitlements;
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 202612202159;
+				DEVELOPMENT_TEAM = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = WangsuWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.ksi.wangsu.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		000000000000000000000032 /* Build configuration list for PBXProject "Wangsu" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00000000000000000000003C /* Debug */,
+				00000000000000000000003D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000033 /* Build configuration list for PBXNativeTarget "Wangsu" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				00000000000000000000003E /* Debug */,
+				00000000000000000000003F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000034 /* Build configuration list for PBXNativeTarget "WangsuWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000040 /* Debug */,
+				000000000000000000000041 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 000000000000000000000001 /* Project object */;
+}

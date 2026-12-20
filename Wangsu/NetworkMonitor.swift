@@ -1,0 +1,264 @@
+
+import Foundation
+import Darwin
+import Network
+import Combine
+#if canImport(ActivityKit)
+import ActivityKit
+#endif
+import WidgetKit
+
+struct InterfaceCounters: Codable {
+    var received: UInt32 = 0
+    var sent: UInt32 = 0
+}
+struct TodayTraffic: Codable {
+    var day: String = ""
+    var wifiDown: Double = 0
+    var wifiUp: Double = 0
+    var cellDown: Double = 0
+    var cellUp: Double = 0
+}
+
+@MainActor
+final class NetworkMonitor: ObservableObject {
+    @Published var downRate: Double = 0
+    @Published var upRate: Double = 0
+    @Published var wifiDownRate: Double = 0
+    @Published var wifiUpRate: Double = 0
+    @Published var cellDownRate: Double = 0
+    @Published var cellUpRate: Double = 0
+    @Published var vpnDownRate: Double = 0
+    @Published var vpnUpRate: Double = 0
+    @Published var networkName: String = "检测中"
+    @Published var historyDown: [Double] = []
+    @Published var historyUp: [Double] = []
+    @Published var peakDown: Double = 0
+    @Published var peakUp: Double = 0
+    @Published var sessionDown: Double = 0
+    @Published var sessionUp: Double = 0
+    @Published var today = TodayTraffic()
+    @Published var liveActivityOn: Bool = false
+    /// 借正在播放占灵动岛挂后台（LC 里也能用）
+    let island = NowPlayingIsland()
+    @Published var islandOn: Bool = false
+    var islandMbps: Bool = false
+
+    var refreshInterval: Double = 1.0 { didSet { restartTimer() } }
+    private var timer: Timer?
+    private var lastCounters: [String: InterfaceCounters] = [:]
+    private var lastTime: Date?
+    private let pathMonitor = NWPathMonitor()
+    private var fpsValue: Double = 0
+    #if canImport(ActivityKit)
+    private var activity: Activity<SpeedActivityAttributes>?
+    #endif
+
+    init() {
+        loadToday()
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let name: String
+            if path.status != .satisfied { name = "无网络" }
+            else if path.usesInterfaceType(.wifi) { name = "Wi-Fi" }
+            else if path.usesInterfaceType(.cellular) { name = "蜂窝数据" }
+            else if path.usesInterfaceType(.wiredEthernet) { name = "有线" }
+            else { name = "其他" }
+            Task { @MainActor in self?.networkName = name }
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "wangsu.path"))
+        // 启动时把软件关闭期间的流量补进今日统计（计数器没重置时）
+        let now = Self.readCounters()
+        accumulateClosedPeriod(now: now)
+        lastCounters = now
+        lastTime = Date()
+        saveLastCounters(now)
+        island.valueProvider = { [weak self] in
+            guard let self else { return (down: 0, up: 0, fps: 0, network: "", mbps: false) }
+            return (down: self.downRate, up: self.upRate, fps: self.fpsValue,
+                    network: self.networkName, mbps: self.islandMbps)
+        }
+        restartTimer()
+    }
+
+    /// 开/关灵动岛挂后台（正在播放办法）。开启后切到别的 App，
+    /// 灵动岛歌名位置每秒显示网速；会占用正在播放，跟听歌冲突。
+    func toggleIsland() {
+        if island.isOn {
+            island.stop()
+        } else {
+            island.start()
+            if island.isOn { island.updateNowPlaying() }
+        }
+        islandOn = island.isOn
+    }
+
+    func setFPS(_ v: Double) { fpsValue = v }
+
+    private func restartTimer() {
+        timer?.invalidate()
+        let t = Timer(timeInterval: refreshInterval, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    static func category(of name: String) -> String {
+        if name.hasPrefix("en") { return "wifi" }
+        if name.hasPrefix("pdp_ip") { return "cell" }
+        if name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp") { return "vpn" }
+        return "other"
+    }
+
+    static func readCounters() -> [String: InterfaceCounters] {
+        var result: [String: InterfaceCounters] = [:]
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return result }
+        defer { freeifaddrs(ifaddr) }
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let p = ptr {
+            let name = String(cString: p.pointee.ifa_name)
+            if let addr = p.pointee.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_LINK),
+               let dataPtr = p.pointee.ifa_data {
+                let data = dataPtr.assumingMemoryBound(to: if_data.self).pointee
+                var c = result[name] ?? InterfaceCounters()
+                c.received = data.ifi_ibytes
+                c.sent = data.ifi_obytes
+                result[name] = c
+            }
+            ptr = p.pointee.ifa_next
+        }
+        return result
+    }
+
+    private func delta(_ new: UInt32, _ old: UInt32) -> Double {
+        // 32 位计数器回绕处理；异常大值（重启/重置）丢弃
+        let d = new &- old
+        if d > 2_000_000_000 { return 0 }
+        return Double(d)
+    }
+
+    private func tick() {
+        let now = Self.readCounters()
+        let t = Date()
+        let dt = max(0.1, t.timeIntervalSince(lastTime ?? t))
+        var sums: [String: (down: Double, up: Double)] = [:]
+        for (name, c) in now {
+            guard let old = lastCounters[name] else { continue }
+            let cat = Self.category(of: name)
+            var s = sums[cat] ?? (0, 0)
+            s.down += delta(c.received, old.received)
+            s.up += delta(c.sent, old.sent)
+            sums[cat] = s
+        }
+        let wifi = sums["wifi"] ?? (0, 0)
+        let cell = sums["cell"] ?? (0, 0)
+        let vpn = sums["vpn"] ?? (0, 0)
+        wifiDownRate = wifi.down / dt; wifiUpRate = wifi.up / dt
+        cellDownRate = cell.down / dt; cellUpRate = cell.up / dt
+        vpnDownRate = vpn.down / dt; vpnUpRate = vpn.up / dt
+        // 总网速只算物理网卡，VPN 隧道单独显示，避免重复计数
+        downRate = wifiDownRate + cellDownRate
+        upRate = wifiUpRate + cellUpRate
+        peakDown = max(peakDown, downRate); peakUp = max(peakUp, upRate)
+        sessionDown += wifi.down + cell.down
+        sessionUp += wifi.up + cell.up
+        rollDayIfNeeded()
+        today.wifiDown += wifi.down; today.wifiUp += wifi.up
+        today.cellDown += cell.down; today.cellUp += cell.up
+        saveToday()
+        historyDown.append(downRate); historyUp.append(upRate)
+        if historyDown.count > 120 { historyDown.removeFirst(historyDown.count - 120) }
+        if historyUp.count > 120 { historyUp.removeFirst(historyUp.count - 120) }
+        lastCounters = now; lastTime = t
+        saveLastCounters(now)
+        SharedStore.save(SharedSnapshot(downBytesPerSec: downRate, upBytesPerSec: upRate,
+            networkName: networkName,
+            todayDown: today.wifiDown + today.cellDown,
+            todayUp: today.wifiUp + today.cellUp, updatedAt: t))
+        updateLiveActivity()
+        if islandOn != island.isOn { islandOn = island.isOn }
+    }
+
+    // MARK: 今日统计持久化
+    private func dayString(_ d: Date = Date()) -> String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d)
+    }
+    private func loadToday() {
+        if let data = UserDefaults.standard.data(forKey: "wangsu.today"),
+           let t = try? JSONDecoder().decode(TodayTraffic.self, from: data), t.day == dayString() {
+            today = t
+        } else {
+            today = TodayTraffic(day: dayString())
+        }
+    }
+    private func rollDayIfNeeded() {
+        if today.day != dayString() { today = TodayTraffic(day: dayString()) }
+    }
+    private func saveToday() {
+        if let data = try? JSONEncoder().encode(today) {
+            UserDefaults.standard.set(data, forKey: "wangsu.today")
+        }
+    }
+    private func saveLastCounters(_ c: [String: InterfaceCounters]) {
+        if let data = try? JSONEncoder().encode(c) {
+            UserDefaults.standard.set(data, forKey: "wangsu.lastCounters")
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "wangsu.lastCountersAt")
+        }
+    }
+    private func accumulateClosedPeriod(now: [String: InterfaceCounters]) {
+        guard let data = UserDefaults.standard.data(forKey: "wangsu.lastCounters"),
+              let old = try? JSONDecoder().decode([String: InterfaceCounters].self, from: data) else { return }
+        let at = UserDefaults.standard.double(forKey: "wangsu.lastCountersAt")
+        guard at > 0, dayString(Date(timeIntervalSince1970: at)) == dayString() else { return }
+        for (name, c) in now {
+            guard let o = old[name] else { continue }
+            let dDown = delta(c.received, o.received)
+            let dUp = delta(c.sent, o.sent)
+            if dDown > 50_000_000_000 || dUp > 50_000_000_000 { continue }
+            switch Self.category(of: name) {
+            case "wifi": today.wifiDown += dDown; today.wifiUp += dUp
+            case "cell": today.cellDown += dDown; today.cellUp += dUp
+            default: break
+            }
+        }
+        saveToday()
+    }
+    func resetToday() {
+        today = TodayTraffic(day: dayString()); saveToday()
+    }
+
+    // MARK: Live Activity（灵动岛/锁屏）
+    func toggleLiveActivity() {
+        #if canImport(ActivityKit)
+        if liveActivityOn {
+            let a = activity; activity = nil; liveActivityOn = false
+            Task { await a?.end(nil, dismissalPolicy: .immediate) }
+        } else {
+            guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            let attrs = SpeedActivityAttributes(title: "实时网速")
+            let state = SpeedActivityAttributes.ContentState(
+                downBytesPerSec: downRate, upBytesPerSec: upRate,
+                networkName: networkName, fps: fpsValue, updatedAt: Date())
+            do {
+                activity = try Activity.request(attributes: attrs,
+                    content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(30)),
+                    pushType: nil)
+                liveActivityOn = true
+            } catch {
+                liveActivityOn = false
+            }
+        }
+        #endif
+    }
+    private func updateLiveActivity() {
+        #if canImport(ActivityKit)
+        guard liveActivityOn, let a = activity else { return }
+        let state = SpeedActivityAttributes.ContentState(
+            downBytesPerSec: downRate, upBytesPerSec: upRate,
+            networkName: networkName, fps: fpsValue, updatedAt: Date())
+        Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(30))) }
+        #endif
+    }
+}

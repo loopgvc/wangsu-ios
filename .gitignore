@@ -1,0 +1,8 @@
+build/
+Payload/
+*.ipa
+*.xcarchive
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store

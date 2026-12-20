@@ -1,0 +1,209 @@
+import Foundation
+import AVFoundation
+import MediaPlayer
+import UIKit
+import Combine
+
+/// 借「正在播放」占灵动岛挂后台：
+/// 后台循环播放无声音频保活，把网速写进歌名，每秒更新 Now Playing 信息。
+/// LiveContainer 里也能用（不依赖系统扩展）；代价是占用正在播放，
+/// 跟幻音坊等听歌软件冲突——谁后播谁占岛。
+@MainActor
+final class NowPlayingIsland: ObservableObject {
+    @Published private(set) var isOn = false
+    @Published private(set) var errorMessage: String?
+
+    /// 由 NetworkMonitor 提供最新数值，岛内 1 秒定时器拉取
+    var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
+
+    private let engine = AVAudioEngine()
+    private let player = AVAudioPlayerNode()
+    private var timer: Timer?
+    private var startDate: Date?
+    private var commandsRegistered = false
+    private var interruptionObserver: NSObjectProtocol?
+
+    func start() {
+        guard !isOn else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            // .playback 才能后台保活并显示在灵动岛/锁屏正在播放
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+            try startSilentLoop()
+        } catch {
+            errorMessage = "开启失败：\(error.localizedDescription)"
+            isOn = false
+            return
+        }
+        errorMessage = nil
+        isOn = true
+        startDate = Date()
+        registerRemoteCommands()
+        observeInterruptions()
+        updateNowPlaying()
+        startTimer()
+    }
+
+    func stop() {
+        guard isOn else { return }
+        isOn = false
+        timer?.invalidate(); timer = nil
+        player.stop()
+        engine.stop()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if let o = interruptionObserver {
+            NotificationCenter.default.removeObserver(o)
+            interruptionObserver = nil
+        }
+    }
+
+    // MARK: 无声音频循环
+    private func startSilentLoop() throws {
+        guard let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2) else {
+            throw NSError(domain: "wangsu.island", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "音频格式创建失败"])
+        }
+        let frames: AVAudioFrameCount = 44100 // 1 秒静音，循环播放
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else {
+            throw NSError(domain: "wangsu.island", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "音频缓冲创建失败"])
+        }
+        buffer.frameLength = frames
+        if let channels = buffer.floatChannelData {
+            for ch in 0..<Int(format.channelCount) {
+                memset(channels[ch], 0, Int(frames) * MemoryLayout<Float>.stride)
+            }
+        }
+        if player.engine == nil {
+            engine.attach(player)
+            engine.connect(player, to: engine.mainMixerNode, format: format)
+        }
+        engine.mainMixerNode.outputVolume = 0
+        if !engine.isRunning { try engine.start() }
+        player.stop()
+        player.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+        player.play()
+    }
+
+    // MARK: 每秒更新歌名里的网速
+    private func startTimer() {
+        timer?.invalidate()
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.updateNowPlaying() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func compact(_ bytesPerSec: Double, mbps: Bool) -> String {
+        FormatSpeed.speed(bytesPerSec, mbps: mbps).replacingOccurrences(of: " ", with: "")
+    }
+
+    func updateNowPlaying() {
+        guard isOn else { return }
+        let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
+        var title = "↓\(compact(v.down, mbps: v.mbps)) ↑\(compact(v.up, mbps: v.mbps))"
+        // 后台时本软件界面不刷新，FPS 是旧值，不显示免得误导
+        if UIApplication.shared.applicationState == .active, v.fps > 0 {
+            title += " FPS\(Int(v.fps.rounded()))"
+        }
+        let elapsed = startDate.map { Date().timeIntervalSince($0) } ?? 0
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title,
+            MPMediaItemPropertyArtist: v.network.isEmpty ? "实时网速" : "实时网速 · \(v.network)",
+            MPMediaItemPropertyAlbumTitle: "网速",
+            MPMediaItemPropertyPlaybackDuration: 86400.0,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: elapsed,
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+        ]
+        info[MPMediaItemPropertyArtwork] = Self.artwork
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = .playing
+    }
+
+    private static let artwork: MPMediaItemArtwork = {
+        let size = CGSize(width: 200, height: 200)
+        let image = UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor(red: 0.04, green: 0.10, blue: 0.16, alpha: 1).setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            let text = "网速" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 64, weight: .bold),
+                .foregroundColor: UIColor.systemCyan,
+            ]
+            let ts = text.size(withAttributes: attrs)
+            text.draw(at: CGPoint(x: (size.width - ts.width) / 2,
+                                  y: (size.height - ts.height) / 2), withAttributes: attrs)
+        }
+        return MPMediaItemArtwork(boundsSize: size) { _ in image }
+    }()
+
+    // MARK: 远程控制（灵动岛/锁屏上的播放暂停按钮）
+    private func registerRemoteCommands() {
+        guard !commandsRegistered else { return }
+        commandsRegistered = true
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.resume() }
+            return .success
+        }
+        center.pauseCommand.isEnabled = true
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.pause() }
+            return .success
+        }
+        center.togglePlayPauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if self.player.isPlaying { self.pause() } else { self.resume() }
+            }
+            return .success
+        }
+        center.stopCommand.isEnabled = true
+        center.stopCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.stop() }
+            return .success
+        }
+        // 没有上一首/下一首/进度拖动，关掉免得岛上出现没用按钮
+        center.nextTrackCommand.isEnabled = false
+        center.previousTrackCommand.isEnabled = false
+        center.changePlaybackPositionCommand.isEnabled = false
+    }
+
+    private func pause() {
+        guard isOn else { return }
+        player.pause()
+        MPNowPlayingInfoCenter.default().playbackState = .paused
+    }
+
+    private func resume() {
+        guard isOn else { return }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        if !engine.isRunning { try? engine.start() }
+        player.play()
+        updateNowPlaying()
+    }
+
+    // MARK: 电话/别的软件抢音频时，被打断后尽量自己恢复
+    private func observeInterruptions() {
+        guard interruptionObserver == nil else { return }
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: optionsRaw).contains(.shouldResume)
+            Task { @MainActor in
+                guard let self, self.isOn else { return }
+                if type == .ended, shouldResume { self.resume() }
+            }
+        }
+    }
+}
