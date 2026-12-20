@@ -6,11 +6,11 @@ import Combine
 import CoreMedia
 import CoreVideo
 
-/// 画中画悬浮窗：把网速数字画成视频帧，用系统画中画小窗显示。
-/// 小窗可拖动、可缩放，切到别的 App 也能看；代价是占用画中画，
-/// 跟视频类 App 的画中画冲突（同时只能开一个）。
-/// 数字设置（颜色/大小/透明度/显示模式/横屏隐藏/小于1KB显示--）
-/// 跟灵动岛共用同一套，设置页改了这里立即生效。
+/// 画中画悬浮窗（AVPlayer 方案）：每秒把网速数字渲染成一张图，
+/// 用 AVAssetWriter 写成 1 秒的本地 mp4 片段，AVQueuePlayer 连续播放，
+/// 再用 AVPlayerLayer 的画中画显示。之前自写 AVSampleBufferDisplayLayer
+/// 喂帧在 LiveContainer 里一直黑屏，换成系统最成熟的视频播放画中画路线。
+/// 小窗可拖动、可缩放；占用画中画，跟视频类 App 的画中画冲突。
 @MainActor
 final class PiPWindow: NSObject, ObservableObject {
     @Published private(set) var isOn = false
@@ -21,17 +21,16 @@ final class PiPWindow: NSObject, ObservableObject {
     var displayMode: SpeedDisplayMode = .both
     var upColorHex: String = SpeedColor.defaultUpHex
     var downColorHex: String = SpeedColor.defaultDownHex
-    /// 悬浮窗大小档位：0.7 小 / 1.0 中 / 1.4 大（改帧尺寸，系统按视频尺寸定窗大小；
-    /// 窗口本身也能双指缩放，这是系统画中画自带的手势）
     var windowScale: Double = 1.0
-    /// 由 NetworkMonitor 提供最新数值，每秒拉取画一帧
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
-    private var displayLayer = AVSampleBufferDisplayLayer()
+    private var player: AVQueuePlayer?
+    private var playerLayer: AVPlayerLayer?
     private var controller: AVPictureInPictureController?
     private var hostView: UIView?
     private var timer: Timer?
-    private var pipPossibleObservation: NSKeyValueObservation?
+    private var segmentFiles: [(url: URL, date: Date)] = []
+    private var generating = false
 
     private var frameWidth: Int { Int(640 * windowScale) }
     private var frameHeight: Int { Int(200 * windowScale) }
@@ -43,7 +42,6 @@ final class PiPWindow: NSObject, ObservableObject {
             return
         }
         do {
-            // 成熟实现 UIPiPView（uakihir0/UIPiPView）同款：.playback + .moviePlayback
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .moviePlayback)
             try session.setActive(true)
@@ -53,34 +51,34 @@ final class PiPWindow: NSObject, ObservableObject {
         }
         errorMessage = nil
         DeviceOrientationMonitor.shared.start()
-        attachHostView()
-        if displayLayer.status == .failed { displayLayer.flush() }
-        let source = AVPictureInPictureController.ContentSource(
-            sampleBufferDisplayLayer: displayLayer, playbackDelegate: self)
-        let c = AVPictureInPictureController(contentSource: source)
-        c.delegate = self
-        c.canStartPictureInPictureAutomaticallyFromInline = false
-        controller = c
         isOn = true
-        // 先喂一帧再启动；同步启动会静默失败，必须异步（UIPiPView 同款处理）
-        enqueueFrame()
+        Task { await startAsync() }
+    }
+
+    private func startAsync() async {
+        // 先生成第一段并预生成第二段，队列里有货再开画中画，避免黑屏等待
+        guard let first = await makeSegment() else {
+            errorMessage = "生成悬浮窗视频失败"
+            teardown()
+            return
+        }
+        let queue = AVQueuePlayer(items: [AVPlayerItem(url: first)])
+        queue.actionAtItemEnd = .advance
+        queue.isMuted = true
+        player = queue
+        attachHostView(player: queue)
+        guard let layer = playerLayer else { teardown(); return }
+        let c = AVPictureInPictureController(playerLayer: layer)
+        c.delegate = self
+        c.canStartPictureInPictureAutomaticallyFromInline = true
+        controller = c
+        queue.play()
+        if let second = await makeSegment() {
+            queue.insert(AVPlayerItem(url: second), after: nil)
+        }
         startTimer()
         DispatchQueue.main.async { [weak self] in
-            guard let self, let c = self.controller else { return }
-            if c.isPictureInPicturePossible {
-                c.startPictureInPicture()
-            } else {
-                // 还没就绪就等它变 possible 再启动，别直接报错放弃
-                self.pipPossibleObservation = c.observe(
-                    \.isPictureInPicturePossible, options: [.initial, .new]
-                ) { [weak self] _, change in
-                    guard change.newValue == true else { return }
-                    DispatchQueue.main.async { [weak self] in
-                        self?.controller?.startPictureInPicture()
-                        self?.pipPossibleObservation = nil
-                    }
-                }
-            }
+            self?.controller?.startPictureInPicture()
         }
     }
 
@@ -92,99 +90,143 @@ final class PiPWindow: NSObject, ObservableObject {
     private func teardown() {
         isOn = false
         timer?.invalidate(); timer = nil
-        pipPossibleObservation = nil
-        displayLayer.flush()
+        player?.pause()
+        player?.removeAllItems()
+        player = nil
+        playerLayer?.removeFromSuperlayer()
+        playerLayer = nil
         hostView?.removeFromSuperview()
         hostView = nil
         controller = nil
+        for f in segmentFiles { try? FileManager.default.removeItem(at: f.url) }
+        segmentFiles = []
     }
 
-    /// 设置改了立即重画一帧
-    func refresh() {
-        if isOn || controller != nil { enqueueFrame() }
-    }
+    /// 设置改了：下一段（1 秒内）自动按新设置生成，不用特殊处理
+    func refresh() {}
 
-    // MARK: 宿主视图（画中画要求图层在界面层级里，放一个几乎看不见的小块）
-    private func attachHostView() {
-        guard hostView == nil else { return }
+    private func attachHostView(player: AVQueuePlayer) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         guard let window = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })
                 ?? scenes.first?.windows.first else { return }
-        let v = UIView(frame: CGRect(x: 0, y: window.bounds.height - 60,
+        // 宿主视图必须真实可见（alpha=0 会让画中画黑屏），放左下角小预览
+        let v = UIView(frame: CGRect(x: 12, y: window.bounds.height - 150,
                                      width: 160 * windowScale, height: 50 * windowScale))
-        // UIPiPView 同款：宿主 alpha=0 放在可见层级里。
-        // 之前 alpha=1 又 sendSubviewToBack，被不透明的 SwiftUI 根视图盖住，
-        // 图层实际不可见，画中画合成出来就是黑的。
-        v.alpha = 0
+        v.backgroundColor = .black
+        v.layer.cornerRadius = 8
+        v.clipsToBounds = true
         v.isUserInteractionEnabled = false
-        displayLayer.frame = v.bounds
-        displayLayer.videoGravity = .resizeAspect
-        v.layer.addSublayer(displayLayer)
+        let layer = AVPlayerLayer(player: player)
+        layer.frame = v.bounds
+        layer.videoGravity = .resizeAspectFill
+        v.layer.addSublayer(layer)
         window.addSubview(v)
         window.bringSubviewToFront(v)
         hostView = v
+        playerLayer = layer
     }
 
     private func startTimer() {
         timer?.invalidate()
         let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.enqueueFrame() }
+            Task { @MainActor in await self?.enqueueNextSegment() }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
-    // MARK: 画一帧网速数字并喂给画中画
-    // 喂帧方式照成熟开源实现 UIPiPView（uakihir0/UIPiPView）：
-    // 不设 controlTimebase、时间戳用 CACurrentMediaTime、解码时间=显示时间、
-    // 不加 DisplayImmediately。之前自设 timebase 从 0 起 + 立即显示附件，
-    // 帧被系统丢弃，画中画一直黑屏。
-    private func enqueueFrame() {
-        if displayLayer.status == .failed { displayLayer.flush() }
-        let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
-        let hidden = DeviceOrientationMonitor.shared.refresh()
-        guard let pixelBuffer = makePixelBuffer(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden) else { return }
-        var format: CMVideoFormatDescription?
-        guard CMVideoFormatDescriptionCreateForImageBuffer(
-            allocator: nil, imageBuffer: pixelBuffer, formatDescriptionOut: &format) == noErr,
-              let fmt = format else { return }
-        let now = CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 60)
-        let timing = CMSampleTimingInfo(
-            duration: CMTime(seconds: 1, preferredTimescale: 60),
-            presentationTimeStamp: now,
-            decodeTimeStamp: now)
-        guard let sb = try? CMSampleBuffer(
-            imageBuffer: pixelBuffer, formatDescription: fmt, sampleTiming: timing) else { return }
-        displayLayer.enqueue(sb)
+    private func enqueueNextSegment() async {
+        guard isOn, let player, !generating else { return }
+        // 队列里已有 3 段就先不加，避免数字滞后太多
+        guard player.items().count < 3 else { return }
+        if let url = await makeSegment() {
+            player.insert(AVPlayerItem(url: url), after: nil)
+            if player.rate == 0 { player.play() }
+        }
+        // 清理 15 秒前的片段文件
+        let cutoff = Date().addingTimeInterval(-15)
+        segmentFiles.removeAll { f in
+            if f.date < cutoff { try? FileManager.default.removeItem(at: f.url); return true }
+            return false
+        }
     }
 
-    private func makePixelBuffer(down: Double, up: Double, mbps: Bool, hidden: Bool) -> CVPixelBuffer? {
+    /// 把当前网速数字写成 1 秒 mp4 片段，返回文件地址
+    private func makeSegment() async -> URL? {
+        guard !generating else { return nil }
+        generating = true
+        defer { generating = false }
+        let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
+        let hidden = DeviceOrientationMonitor.shared.refresh()
+        let image = renderImage(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden)
         let w = frameWidth, h = frameHeight
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("wangsu-pip-\(UUID().uuidString).mp4")
+        guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mp4) else { return nil }
+        let settings: [String: Any] = [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: w,
+            AVVideoHeightKey: h,
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: 400_000,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264BaselineAutoLevel,
+            ],
+        ]
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: input,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: w,
+                kCVPixelBufferHeightKey as String: h,
+            ])
+        guard writer.canAdd(input) else { return nil }
+        writer.add(input)
+        guard writer.startWriting() else { return nil }
+        writer.startSession(atSourceTime: .zero)
+        guard let buffer = makePixelBuffer(image: image, width: w, height: h) else {
+            writer.cancelWriting()
+            return nil
+        }
+        // 同一张图写 2 帧（0 秒、0.5 秒），片段时长 1 秒
+        for t in [CMTime.zero, CMTime(value: 300, timescale: 600)] {
+            while !input.isReadyForMoreMediaData {
+                try? await Task.sleep(nanoseconds: 10_000_000)
+            }
+            adaptor.append(buffer, withPresentationTime: t)
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        guard writer.status == .completed else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
+        segmentFiles.append((url: url, date: Date()))
+        return url
+    }
+
+    private func makePixelBuffer(image: UIImage, width: Int, height: Int) -> CVPixelBuffer? {
         let attrs: [String: Any] = [
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
-            // 画中画是系统进程合成，没有 IOSurface 的帧送过去是黑的
-            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
         ]
         var pb: CVPixelBuffer?
-        // UIPiPView 同款像素格式 32ARGB（之前 32BGRA+premultipliedFirst 组合没验过）
-        guard CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32ARGB,
+        guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA,
                                   attrs as CFDictionary, &pb) == kCVReturnSuccess,
-              let pixelBuffer = pb else { return nil }
-        let image = renderImage(down: down, up: up, mbps: mbps, hidden: hidden)
-        guard let cg = image.cgImage else { return nil }
+              let pixelBuffer = pb, let cg = image.cgImage else { return nil }
         CVPixelBufferLockBaseAddress(pixelBuffer, [])
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
         guard let base = CVPixelBufferGetBaseAddress(pixelBuffer),
               let ctx = CGContext(
-                data: base, width: w, height: h, bitsPerComponent: 8,
+                data: base, width: width, height: height, bitsPerComponent: 8,
                 bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
                 space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue) else { return nil }
-        // CGContext 原点在左下，翻过来再画图
-        ctx.translateBy(x: 0, y: CGFloat(h))
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                    | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(height))
         ctx.scaleBy(x: 1, y: -1)
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
         return pixelBuffer
     }
 
@@ -260,37 +302,10 @@ final class PiPWindow: NSObject, ObservableObject {
     }
 }
 
-// MARK: 画中画播放代理（直播流：没有进度条可拖）
-extension PiPWindow: AVPictureInPictureSampleBufferPlaybackDelegate {
-    nonisolated func pictureInPictureControllerTimeRangeForPlayback(
-        _ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
-        // 无限时间范围会让 AVKit 内部计时出问题（UIPiPView issue #17），用有限的一天
-        CMTimeRange(start: .zero, duration: CMTime(value: 3600 * 24, timescale: 1))
-    }
-    nonisolated func pictureInPictureControllerIsPlaybackPaused(
-        _ pictureInPictureController: AVPictureInPictureController) -> Bool {
-        false
-    }
-    nonisolated func pictureInPictureController(
-        _ pictureInPictureController: AVPictureInPictureController,
-        didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
-    nonisolated func pictureInPictureController(
-        _ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {}
-    nonisolated func pictureInPictureController(
-        _ pictureInPictureController: AVPictureInPictureController,
-        skipByInterval skipInterval: CMTime,
-        completion completionHandler: @escaping () -> Void) {
-        completionHandler()
-    }
-}
-
 extension PiPWindow: AVPictureInPictureControllerDelegate {
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController) {
-        Task { @MainActor [weak self] in
-            self?.isOn = true
-            self?.enqueueFrame()
-        }
+        Task { @MainActor [weak self] in self?.isOn = true }
     }
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(
         _ pictureInPictureController: AVPictureInPictureController) {
