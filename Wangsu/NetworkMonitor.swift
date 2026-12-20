@@ -48,6 +48,9 @@ final class NetworkMonitor: ObservableObject {
     var liveOpacity: Double = 1.0
     /// 真装版灵动岛显示模式，跟设置同步
     var liveDisplayMode: SpeedDisplayMode = .both
+    /// 真装版灵动岛上传/下载数字颜色，跟设置同步
+    var liveUpColorHex: String = SpeedColor.defaultUpHex
+    var liveDownColorHex: String = SpeedColor.defaultDownHex
 
     var refreshInterval: Double = 1.0 { didSet { restartTimer() } }
     private var timer: Timer?
@@ -242,12 +245,14 @@ final class NetworkMonitor: ObservableObject {
             Task { await a?.end(nil, dismissalPolicy: .immediate) }
         } else {
             guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            DeviceOrientationMonitor.shared.start()
             let attrs = SpeedActivityAttributes(title: "实时网速")
             let state = SpeedActivityAttributes.ContentState(
                 downBytesPerSec: downRate, upBytesPerSec: upRate,
                 networkName: networkName, fps: fpsValue, updatedAt: Date(),
                 fontScale: liveFontScale, opacity: liveOpacity,
-                displayMode: liveDisplayMode, hidden: island.isLandscapeNow)
+                displayMode: liveDisplayMode, hidden: island.isLandscapeNow,
+            upColorHex: liveUpColorHex, downColorHex: liveDownColorHex)
             do {
                 activity = try Activity.request(attributes: attrs,
                     content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(30)),
@@ -267,7 +272,8 @@ final class NetworkMonitor: ObservableObject {
             downBytesPerSec: downRate, upBytesPerSec: upRate,
             networkName: networkName, fps: fpsValue, updatedAt: Date(),
             fontScale: liveFontScale, opacity: liveOpacity,
-            displayMode: liveDisplayMode, hidden: island.isLandscapeNow)
+            displayMode: liveDisplayMode, hidden: island.isLandscapeNow,
+            upColorHex: liveUpColorHex, downColorHex: liveDownColorHex)
         Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(30))) }
         #endif
     }

@@ -1,5 +1,6 @@
 
 import Foundation
+import SwiftUI
 struct SharedSnapshot: Codable {
     var downBytesPerSec: Double = 0
     var upBytesPerSec: Double = 0
@@ -28,6 +29,27 @@ enum SpeedDisplayMode: String, Codable, Hashable, CaseIterable {
     case both, upOnly, downOnly
     var showUp: Bool { self != .downOnly }
     var showDown: Bool { self != .upOnly }
+}
+/// 灵动岛数字颜色默认值与十六进制解析（LC封面版和真装版共用）
+enum SpeedColor {
+    static let defaultUpHex = "#FF9500"
+    static let defaultDownHex = "#32ADE6"
+    static func rgb(_ hex: String) -> (r: Double, g: Double, b: Double) {
+        var s = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt64(s, radix: 16) else {
+            return (0.2, 0.68, 0.9)
+        }
+        return (Double((v >> 16) & 0xff) / 255,
+                Double((v >> 8) & 0xff) / 255,
+                Double(v & 0xff) / 255)
+    }
+}
+extension Color {
+    init(speedHex hex: String) {
+        let c = SpeedColor.rgb(hex)
+        self.init(red: c.r, green: c.g, blue: c.b)
+    }
 }
 enum FormatSpeed {
     static func speed(_ bytesPerSec: Double, mbps: Bool) -> String {

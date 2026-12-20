@@ -24,11 +24,11 @@ struct WangsuWidgetView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.snap.networkName).font(.caption).foregroundStyle(.secondary)
-            Text("↓ \(FormatSpeed.speed(entry.snap.downBytesPerSec, mbps: false))")
+            Text(FormatSpeed.speed(entry.snap.downBytesPerSec, mbps: false))
                 .font(.headline).foregroundStyle(.cyan).monospacedDigit()
-            Text("↑ \(FormatSpeed.speed(entry.snap.upBytesPerSec, mbps: false))")
+            Text(FormatSpeed.speed(entry.snap.upBytesPerSec, mbps: false))
                 .font(.headline).foregroundStyle(.orange).monospacedDigit()
-            Text("今日 ↓\(FormatSpeed.bytes(entry.snap.todayDown)) ↑\(FormatSpeed.bytes(entry.snap.todayUp))")
+            Text("今日 下载 \(FormatSpeed.bytes(entry.snap.todayDown)) 上传 \(FormatSpeed.bytes(entry.snap.todayUp))")
                 .font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -59,14 +59,14 @@ struct SpeedLiveActivity: Widget {
                 VStack(alignment: .leading) {
                     Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
                     if !context.state.hidden && context.state.displayMode.showUp {
-                        Text("↑ \(islandSpeed(context.state.upBytesPerSec))")
+                        Text(islandSpeed(context.state.upBytesPerSec))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                            .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
+                            .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
                     }
                     if !context.state.hidden && context.state.displayMode.showDown {
-                        Text("↓ \(islandSpeed(context.state.downBytesPerSec))")
+                        Text(islandSpeed(context.state.downBytesPerSec))
                             .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                            .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
+                            .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
                     }
                 }
                 Spacer()
@@ -81,14 +81,14 @@ struct SpeedLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text(!context.state.hidden && context.state.displayMode.showUp ? "↑\(islandSpeed(context.state.upBytesPerSec))" : "")
+                    Text(!context.state.hidden && context.state.displayMode.showUp ? islandSpeed(context.state.upBytesPerSec) : "")
                         .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                        .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
+                        .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(!context.state.hidden && context.state.displayMode.showDown ? "↓\(islandSpeed(context.state.downBytesPerSec))" : "")
+                    Text(!context.state.hidden && context.state.displayMode.showDown ? islandSpeed(context.state.downBytesPerSec) : "")
                         .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
-                        .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
+                        .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Text("\(context.state.networkName) · \(String(format: "%.0f", context.state.fps)) FPS")
@@ -96,16 +96,16 @@ struct SpeedLiveActivity: Widget {
                 }
             } compactLeading: {
                 // 紧凑态左边上传（横屏隐藏/只看下载时不显示）
-                Text(!context.state.hidden && context.state.displayMode.showUp ? "↑\(islandSpeed(context.state.upBytesPerSec))" : "")
+                Text(!context.state.hidden && context.state.displayMode.showUp ? islandSpeed(context.state.upBytesPerSec) : "")
                     .font(.system(size: 12 * context.state.fontScale, weight: .semibold))
-                    .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
+                    .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
             } compactTrailing: {
                 // 紧凑态右边下载（横屏隐藏/只看上传时不显示）
-                Text(!context.state.hidden && context.state.displayMode.showDown ? "↓\(islandSpeed(context.state.downBytesPerSec))" : "")
+                Text(!context.state.hidden && context.state.displayMode.showDown ? islandSpeed(context.state.downBytesPerSec) : "")
                     .font(.system(size: 12 * context.state.fontScale, weight: .semibold))
-                    .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
+                    .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
             } minimal: {
-                Image(systemName: "speedometer").foregroundStyle(.cyan)
+                Image(systemName: "speedometer").foregroundStyle(Color(speedHex: context.state.downColorHex))
             }
         }
     }

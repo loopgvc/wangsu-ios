@@ -1,9 +1,10 @@
 
 import SwiftUI
+import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261220-2341"
+    static let display = "v1.0.20261221-0007"
 }
 
 struct ContentView: View {
@@ -15,6 +16,8 @@ struct ContentView: View {
     @AppStorage("wangsu.islandFontScale") private var islandFontScale = 1.0
     @AppStorage("wangsu.islandOpacity") private var islandOpacity = 1.0
     @AppStorage("wangsu.displayMode") private var displayModeRaw = SpeedDisplayMode.both.rawValue
+    @AppStorage("wangsu.upColorHex") private var upColorHex = SpeedColor.defaultUpHex
+    @AppStorage("wangsu.downColorHex") private var downColorHex = SpeedColor.defaultDownHex
 
     var body: some View {
         TabView {
@@ -35,6 +38,10 @@ struct ContentView: View {
             let mode = SpeedDisplayMode(rawValue: displayModeRaw) ?? .both
             net.island.displayMode = mode
             net.liveDisplayMode = mode
+            net.island.upColorHex = upColorHex
+            net.island.downColorHex = downColorHex
+            net.liveUpColorHex = upColorHex
+            net.liveDownColorHex = downColorHex
         }
         .onChange(of: fpsMon.fps) { _, v in net.setFPS(v) }
         .onChange(of: interval) { _, v in net.refreshInterval = v }
@@ -46,6 +53,25 @@ struct ContentView: View {
             net.island.displayMode = mode; net.island.refreshArtwork()
             net.liveDisplayMode = mode; net.refreshLiveActivity()
         }
+        .onChange(of: upColorHex) { _, v in
+            net.island.upColorHex = v; net.island.refreshArtwork()
+            net.liveUpColorHex = v; net.refreshLiveActivity()
+        }
+        .onChange(of: downColorHex) { _, v in
+            net.island.downColorHex = v; net.island.refreshArtwork()
+            net.liveDownColorHex = v; net.refreshLiveActivity()
+        }
+    }
+
+    private func colorBinding(_ storage: Binding<String>) -> Binding<Color> {
+        Binding(
+            get: { Color(speedHex: storage.wrappedValue) },
+            set: { newColor in
+                var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                UIColor(newColor).getRed(&r, green: &g, blue: &b, alpha: &a)
+                storage.wrappedValue = String(format: "#%02X%02X%02X",
+                    Int((r * 255).rounded()), Int((g * 255).rounded()), Int((b * 255).rounded()))
+            })
     }
 
     // MARK: 网速页
@@ -59,8 +85,8 @@ struct ContentView: View {
                         Spacer()
                         Text(String(format: "%.0f FPS", fpsMon.fps)).foregroundStyle(.secondary)
                     }
-                    bigCard(title: "下载 ↓", value: FormatSpeed.speed(net.downRate, mbps: useMbps), color: .cyan)
-                    bigCard(title: "上传 ↑", value: FormatSpeed.speed(net.upRate, mbps: useMbps), color: .orange)
+                    bigCard(title: "下载", value: FormatSpeed.speed(net.downRate, mbps: useMbps), color: .cyan)
+                    bigCard(title: "上传", value: FormatSpeed.speed(net.upRate, mbps: useMbps), color: .orange)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("历史曲线（最近约 2 分钟）").font(.subheadline).foregroundStyle(.secondary)
                         LineChart(down: net.historyDown, up: net.historyUp)
@@ -69,7 +95,7 @@ struct ContentView: View {
                             Label("下载", systemImage: "circle.fill").foregroundStyle(.cyan)
                             Label("上传", systemImage: "circle.fill").foregroundStyle(.orange)
                             Spacer()
-                            Text("峰值 ↓\(FormatSpeed.speed(net.peakDown, mbps: useMbps)) ↑\(FormatSpeed.speed(net.peakUp, mbps: useMbps))")
+                            Text("峰值 下载 \(FormatSpeed.speed(net.peakDown, mbps: useMbps)) 上传 \(FormatSpeed.speed(net.peakUp, mbps: useMbps))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }.font(.caption)
                     }
@@ -82,7 +108,7 @@ struct ContentView: View {
                               systemImage: "capsule.fill").frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    Text("借正在播放占灵动岛：后台循环无声音频保活，歌名位置每秒显示网速（如 ↓1.20MB/s ↑0.30MB/s），切到别的 App 也能看，LiveContainer 里也能挂。会占用正在播放，跟幻音坊等听歌软件冲突，谁后播谁占岛；听歌时先关掉这个。")
+                    Text("借正在播放占灵动岛：后台循环无声音频保活，歌名位置每秒显示网速数字，切到别的 App 也能看，LiveContainer 里也能挂。会占用正在播放，跟幻音坊等听歌软件冲突，谁后播谁占岛；听歌时先关掉这个。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.island.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
@@ -132,8 +158,8 @@ struct ContentView: View {
         HStack {
             Text(name)
             Spacer()
-            Text("↓ \(FormatSpeed.speed(d, mbps: useMbps))").foregroundStyle(.cyan).monospacedDigit()
-            Text("↑ \(FormatSpeed.speed(u, mbps: useMbps))").foregroundStyle(.orange).monospacedDigit()
+            Text(FormatSpeed.speed(d, mbps: useMbps)).foregroundStyle(.cyan).monospacedDigit()
+            Text(FormatSpeed.speed(u, mbps: useMbps)).foregroundStyle(.orange).monospacedDigit()
         }.font(.subheadline)
     }
 
@@ -188,7 +214,7 @@ struct ContentView: View {
                 Section("本次运行") {
                     statRow("下载", net.sessionDown)
                     statRow("上传", net.sessionUp)
-                    Text("峰值 ↓\(FormatSpeed.speed(net.peakDown, mbps: useMbps))  ↑\(FormatSpeed.speed(net.peakUp, mbps: useMbps))")
+                    Text("峰值 下载 \(FormatSpeed.speed(net.peakDown, mbps: useMbps))  上传 \(FormatSpeed.speed(net.peakUp, mbps: useMbps))")
                 }
                 Section {
                     Text("今日统计按网卡计数累计，软件关闭期间的流量会在下次打开时补上（手机重启后计数清零，那段补不回来）。")
@@ -229,7 +255,7 @@ struct ContentView: View {
                         Text("只看上传").tag(SpeedDisplayMode.upOnly.rawValue)
                         Text("只看下载").tag(SpeedDisplayMode.downOnly.rawValue)
                     }.pickerStyle(.segmented)
-                    Text("横屏时灵动岛数字自动隐藏，转回竖屏恢复。")
+                    Text("横屏时灵动岛数字自动隐藏（靠重力感应判断手机方向），转回竖屏恢复。")
                         .font(.caption).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack { Text("数字大小"); Spacer(); Text("\(Int(islandFontScale * 100))%").foregroundStyle(.secondary).monospacedDigit() }
@@ -239,6 +265,10 @@ struct ContentView: View {
                         HStack { Text("数字透明度"); Spacer(); Text("\(Int(islandOpacity * 100))%").foregroundStyle(.secondary).monospacedDigit() }
                         Slider(value: $islandOpacity, in: 0.3...1.0, step: 0.05)
                     }
+                    ColorPicker("上传颜色", selection: colorBinding($upColorHex), supportsOpacity: false)
+                    ColorPicker("下载颜色", selection: colorBinding($downColorHex), supportsOpacity: false)
+                    Text("灵动岛只显示数字，不显示上下箭头；左边上传、右边下载，颜色可分别改，两版都生效。")
+                        .font(.caption).foregroundStyle(.secondary)
                     Button(net.liveActivityOn ? "关闭真装版灵动岛" : "开启真装版灵动岛（Live Activity）") {
                         net.toggleLiveActivity()
                     }

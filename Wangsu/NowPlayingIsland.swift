@@ -3,6 +3,77 @@ import AVFoundation
 import MediaPlayer
 import UIKit
 import Combine
+import CoreMotion
+
+/// 横屏判断：本软件只支持竖屏，后台时场景方向永远是竖屏，
+/// 所以不能靠 interfaceOrientation。改用设备方向通知 + 重力感应：
+/// 别的软件横屏时手机物理上是横着的，重力 x 分量大。
+@MainActor
+final class DeviceOrientationMonitor {
+    static let shared = DeviceOrientationMonitor()
+    private let motion = CMMotionManager()
+    private var started = false
+    private var observer: NSObjectProtocol?
+    private(set) var isLandscape = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        observer = NotificationCenter.default.addObserver(
+            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in _ = self?.refresh() }
+        }
+        if motion.isDeviceMotionAvailable {
+            motion.deviceMotionUpdateInterval = 0.25
+            motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+                guard let g = data?.gravity else { return }
+                Task { @MainActor in self?.update(x: g.x, y: g.y) }
+            }
+        } else if motion.isAccelerometerAvailable {
+            motion.accelerometerUpdateInterval = 0.25
+            motion.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
+                guard let a = data?.acceleration else { return }
+                Task { @MainActor in self?.update(x: a.x, y: a.y) }
+            }
+        }
+        _ = refresh()
+    }
+
+    @discardableResult
+    private func update(x: Double, y: Double) -> Bool {
+        // 平放时 x/y 都小，保持上次判断，不乱跳；返回是否已明确判断
+        if abs(x) > 0.55, abs(x) > abs(y) + 0.1 {
+            isLandscape = true
+            return true
+        } else if abs(y) > 0.55, abs(y) > abs(x) + 0.1 {
+            isLandscape = false
+            return true
+        }
+        return false
+    }
+
+    @discardableResult
+    func refresh() -> Bool {
+        if !started { start() }
+        // 重力优先：后台时 UIDevice 方向可能是旧值（竖屏），
+        // 若先看它会把横屏判断覆盖掉，这正是之前没生效的坑
+        if let g = motion.deviceMotion?.gravity, update(x: g.x, y: g.y) {
+            return isLandscape
+        }
+        if let a = motion.accelerometerData?.acceleration, update(x: a.x, y: a.y) {
+            return isLandscape
+        }
+        let o = UIDevice.current.orientation
+        if o.isLandscape {
+            isLandscape = true
+        } else if o.isPortrait {
+            isLandscape = false
+        }
+        return isLandscape
+    }
+}
 
 /// 借「正在播放」占灵动岛挂后台：
 /// 后台循环播放无声音频保活，把网速写进歌名，每秒更新 Now Playing 信息。
@@ -19,6 +90,9 @@ final class NowPlayingIsland: ObservableObject {
     var opacity: Double = 1.0
     /// 显示模式：上传+下载/只看上传/只看下载
     var displayMode: SpeedDisplayMode = .both
+    /// 上传/下载数字颜色（十六进制，设置里可改）
+    var upColorHex: String = SpeedColor.defaultUpHex
+    var downColorHex: String = SpeedColor.defaultDownHex
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
     private let engine = AVAudioEngine()
@@ -37,6 +111,8 @@ final class NowPlayingIsland: ObservableObject {
     private var cachedArtworkScale: Double = -1
     private var cachedArtworkOpacity: Double = -1
     private var cachedArtworkMode: SpeedDisplayMode?
+    private var cachedArtworkUpColor = ""
+    private var cachedArtworkDownColor = ""
     private var lastTitle = ""
     private var lastNetwork = "\u{0}"
 
@@ -55,6 +131,7 @@ final class NowPlayingIsland: ObservableObject {
         }
         errorMessage = nil
         isOn = true
+        DeviceOrientationMonitor.shared.start()
         cachedArtwork = nil
         lastTitle = ""
         lastNetwork = "\u{0}"
@@ -124,25 +201,23 @@ final class NowPlayingIsland: ObservableObject {
         return FormatSpeed.speed(bytesPerSec, mbps: mbps).replacingOccurrences(of: " ", with: "")
     }
 
-    /// 当前是否横屏（别的软件横屏时本软件在后台，靠场景方向判断）
+    /// 当前是否横屏：靠重力感应判断手机物理方向（本软件竖屏锁定，
+    /// 场景方向在别的软件横屏时也不会变，之前就是因此没生效）
     var isLandscapeNow: Bool {
-        for scene in UIApplication.shared.connectedScenes {
-            if let ws = scene as? UIWindowScene, ws.interfaceOrientation.isLandscape {
-                return true
-            }
-        }
-        return false
+        DeviceOrientationMonitor.shared.refresh()
     }
 
     func updateNowPlaying() {
         guard isOn else { return }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
+        let hidden = isLandscapeNow
         var titleParts: [String] = []
-        if displayMode.showUp { titleParts.append("↑\(compact(v.up, mbps: v.mbps))") }
-        if displayMode.showDown { titleParts.append("↓\(compact(v.down, mbps: v.mbps))") }
-        var title = titleParts.joined(separator: " ")
+        // 不显示上下箭头标签，只留数字（左上传右下载，靠位置和颜色区分）
+        if displayMode.showUp { titleParts.append(compact(v.up, mbps: v.mbps)) }
+        if displayMode.showDown { titleParts.append(compact(v.down, mbps: v.mbps)) }
+        var title = hidden ? "" : titleParts.joined(separator: " ")
         // 后台时本软件界面不刷新，FPS 是旧值，不显示免得误导
-        if UIApplication.shared.applicationState == .active, v.fps > 0 {
+        if !hidden, UIApplication.shared.applicationState == .active, v.fps > 0 {
             title += " FPS\(Int(v.fps.rounded()))"
         }
         let elapsed = startDate.map { Date().timeIntervalSince($0) } ?? 0
@@ -161,7 +236,6 @@ final class NowPlayingIsland: ObservableObject {
         // 每换一次封面系统就播翻转动画，所以数值变化不大时复用旧封面，
         // 只在档位明显变化（相对变化超 25% 或跨过 1KB 显示门槛）时才重画。
         // 横屏时封面数字隐藏（只剩深色底），转回竖屏自动恢复
-        let hidden = isLandscapeNow
         func bigChange(_ new: Double, _ old: Double) -> Bool {
             if (new < 1024) != (old < 1024) { return true }
             if new < 1024 { return false }
@@ -173,11 +247,14 @@ final class NowPlayingIsland: ObservableObject {
             || fontScale != cachedArtworkScale
             || opacity != cachedArtworkOpacity
             || displayMode != cachedArtworkMode
+            || upColorHex != cachedArtworkUpColor
+            || downColorHex != cachedArtworkDownColor
             || bigChange(v.down, cachedArtworkDown)
             || bigChange(v.up, cachedArtworkUp)
         if artworkChanged {
             cachedArtwork = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden,
-                                         scale: fontScale, opacity: opacity, mode: displayMode)
+                                         scale: fontScale, opacity: opacity, mode: displayMode,
+                                         upColorHex: upColorHex, downColorHex: downColorHex)
             cachedArtworkDown = v.down
             cachedArtworkUp = v.up
             cachedArtworkMbps = v.mbps
@@ -185,6 +262,8 @@ final class NowPlayingIsland: ObservableObject {
             cachedArtworkScale = fontScale
             cachedArtworkOpacity = opacity
             cachedArtworkMode = displayMode
+            cachedArtworkUpColor = upColorHex
+            cachedArtworkDownColor = downColorHex
         }
         // 歌名、网络、封面都没变就不重复提交，免得系统反复刷新/翻转
         if !artworkChanged && title == lastTitle && v.network == lastNetwork {
@@ -197,18 +276,20 @@ final class NowPlayingIsland: ObservableObject {
         MPNowPlayingInfoCenter.default().playbackState = .playing
     }
 
-    /// 设置改了大小/透明度时立即按新设置重画一次
+    /// 设置改了大小/透明度/颜色时立即按新设置重画一次
     func refreshArtwork() {
         cachedArtwork = nil
         lastTitle = ""
         updateNowPlaying()
     }
 
-    /// 把上下行数字画进封面：左半边上传↑、右半边下载↓，并排显示。
+    /// 把上下行数字画进封面：左半边上传、右半边下载，并排显示，不画箭头。
     /// 紧凑态缩略图很小，字必须够大够粗，深底亮字才看得清。
     private static func artwork(down: Double, up: Double, mbps: Bool, hidden: Bool = false,
                                 scale: Double = 1.0, opacity: Double = 1.0,
-                                mode: SpeedDisplayMode = .both) -> MPMediaItemArtwork {
+                                mode: SpeedDisplayMode = .both,
+                                upColorHex: String = SpeedColor.defaultUpHex,
+                                downColorHex: String = SpeedColor.defaultDownHex) -> MPMediaItemArtwork {
         let size = CGSize(width: 400, height: 400)
         func parts(_ bps: Double) -> (value: String, unit: String) {
             // 小于 1KB/s 显示固定占位 --，位置不跳动
@@ -221,7 +302,7 @@ final class NowPlayingIsland: ObservableObject {
         let image = UIGraphicsImageRenderer(size: size).image { ctx in
             UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-            // 横屏隐藏：只画底色，不画箭头和数字
+            // 横屏隐藏：只画底色，不画数字
             if hidden { return }
 
             // 两个都显示时中间一条 faint 分隔线，分清左右；只看一个时居中不画线
@@ -230,22 +311,12 @@ final class NowPlayingIsland: ObservableObject {
                 ctx.fill(CGRect(x: size.width / 2 - 1, y: 40, width: 2, height: size.height - 80))
             }
 
-            func drawHalf(arrow: String, value: String, color: UIColor, centerX: CGFloat) {
+            func drawHalf(value: String, color: UIColor, centerX: CGFloat) {
                 let halfWidth = mode == .both ? size.width / 2 : size.width
-                // 箭头在上、数字在下，都在自己半边居中
-                let arrowAttrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: 110 * scale, weight: .heavy),
-                    .foregroundColor: color.withAlphaComponent(opacity),
-                ]
-                let arrowSize = (arrow as NSString).size(withAttributes: arrowAttrs)
-                (arrow as NSString).draw(
-                    at: CGPoint(x: centerX - arrowSize.width / 2, y: 55),
-                    withAttributes: arrowAttrs)
-
-                var fontSize: CGFloat = 130 * scale
+                var fontSize: CGFloat = (mode == .both ? 150 : 190) * scale
                 var attrs: [NSAttributedString.Key: Any] = [:]
                 var ts = CGSize.zero
-                // 数字长了自动缩字，保证塞进自己半边宽度
+                // 数字长了自动缩字，保证塞进自己半边宽度；只画数字，不画箭头
                 repeat {
                     attrs = [
                         .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy),
@@ -255,19 +326,23 @@ final class NowPlayingIsland: ObservableObject {
                     fontSize -= 8
                 } while ts.width > halfWidth - 16 && fontSize > 36
                 (value as NSString).draw(
-                    at: CGPoint(x: centerX - ts.width / 2, y: 205),
+                    at: CGPoint(x: centerX - ts.width / 2,
+                                y: (size.height - ts.height) / 2),
                     withAttributes: attrs)
             }
 
-            // 左边上传、右边下载，只留箭头和数字，不画「网速」等文字；
-            // 只看上传/只看下载时单个居中放大
+            // 左边上传、右边下载，只留数字；只看一个时单个居中放大
+            let upRGB = SpeedColor.rgb(upColorHex)
+            let downRGB = SpeedColor.rgb(downColorHex)
+            let upColor = UIColor(red: upRGB.r, green: upRGB.g, blue: upRGB.b, alpha: 1)
+            let downColor = UIColor(red: downRGB.r, green: downRGB.g, blue: downRGB.b, alpha: 1)
             if mode == .both {
-                drawHalf(arrow: "↑", value: u.value, color: .systemGreen, centerX: size.width * 0.25)
-                drawHalf(arrow: "↓", value: d.value, color: .systemCyan, centerX: size.width * 0.75)
+                drawHalf(value: u.value, color: upColor, centerX: size.width * 0.25)
+                drawHalf(value: d.value, color: downColor, centerX: size.width * 0.75)
             } else if mode == .upOnly {
-                drawHalf(arrow: "↑", value: u.value, color: .systemGreen, centerX: size.width * 0.5)
+                drawHalf(value: u.value, color: upColor, centerX: size.width * 0.5)
             } else {
-                drawHalf(arrow: "↓", value: d.value, color: .systemCyan, centerX: size.width * 0.5)
+                drawHalf(value: d.value, color: downColor, centerX: size.width * 0.5)
             }
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }

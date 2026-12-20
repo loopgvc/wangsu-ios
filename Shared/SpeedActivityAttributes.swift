@@ -16,6 +16,9 @@ struct SpeedActivityAttributes: ActivityAttributes {
         var displayMode: SpeedDisplayMode = .both
         /// 横屏隐藏：true 时岛上不显示数字
         var hidden: Bool = false
+        /// 上传/下载数字颜色（十六进制，跟设置同步）
+        var upColorHex: String = SpeedColor.defaultUpHex
+        var downColorHex: String = SpeedColor.defaultDownHex
     }
     var title: String
 }
