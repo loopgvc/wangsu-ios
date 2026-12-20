@@ -29,6 +29,8 @@ final class PiPWindow: NSObject, ObservableObject {
 
     var fontScale: Double = 1.0
     var opacity: Double = 1.0
+    /// 悬浮窗背景透明度 0-1，默认 1（背景最实），跟数字透明度分开
+    var backgroundOpacity: Double = 1.0
     var displayMode: SpeedDisplayMode = .both
     var upColorHex: String = SpeedColor.defaultUpHex
     var downColorHex: String = SpeedColor.defaultDownHex
@@ -539,6 +541,10 @@ final class PiPWindow: NSObject, ObservableObject {
                 space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
                     | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        // 先铺黑底：背景带透明度时按黑底合成（H.264 视频没有透明通道，
+        // 系统画中画会把透明合成黑，调低背景透明度=背景变淡接近黑）
+        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         // 不要上下翻转：加了 translate+scale(y:-1) 实测数字整个上下镜像
         // 倒置（单位跑到上面）。直接画就是正的。
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
@@ -556,12 +562,14 @@ final class PiPWindow: NSObject, ObservableObject {
         let displayMode = self.displayMode
         let fontScale = self.fontScale
         let opacity = self.opacity
+        let backgroundOpacity = min(max(self.backgroundOpacity, 0), 1)
         let upColorHex = self.upColorHex
         let downColorHex = self.downColorHex
         let rendererFormat = UIGraphicsImageRendererFormat()
         rendererFormat.scale = 1
+        rendererFormat.opaque = false
         return UIGraphicsImageRenderer(size: size, format: rendererFormat).image { ctx in
-            UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
+            UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: backgroundOpacity).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             if hidden { return }
             // 数字永远整组居中（用户要求一直居中）：两侧都有时

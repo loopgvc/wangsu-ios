@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0534"
+    static let display = "v1.0.20261221-0540"
 }
 
 struct ContentView: View {
@@ -21,6 +21,7 @@ struct ContentView: View {
     @AppStorage("wangsu.pipWidthPercent") private var pipWidthPercent = 0.65
     @AppStorage("wangsu.pipHeightRatio") private var pipHeightRatio = 0.31
     @AppStorage("wangsu.pipFontScale") private var pipFontScale = 1.0
+    @AppStorage("wangsu.pipBackgroundOpacity") private var pipBackgroundOpacity = 1.0
     @State private var pipRestartTask: Task<Void, Never>?
     @AppStorage("wangsu.mixWithOthers") private var mixWithOthers = true
 
@@ -52,6 +53,7 @@ struct ContentView: View {
             net.pip.displayMode = mode
             net.pip.upColorHex = upColorHex
             net.pip.downColorHex = downColorHex
+            net.pip.backgroundOpacity = pipBackgroundOpacity
             net.pip.widthPercent = pipWidthPercent
             net.pip.heightRatio = pipHeightRatio
             net.mixWithOthers = mixWithOthers
@@ -84,6 +86,7 @@ struct ContentView: View {
         .onChange(of: pipWidthPercent) { _, v in net.pip.widthPercent = v; schedulePiPRestart() }
         .onChange(of: pipHeightRatio) { _, v in net.pip.heightRatio = v; schedulePiPRestart() }
         .onChange(of: pipFontScale) { _, v in net.pip.fontScale = v; net.pip.refresh() }
+        .onChange(of: pipBackgroundOpacity) { _, v in net.pip.backgroundOpacity = v; net.pip.refresh() }
         .onChange(of: mixWithOthers) { _, v in net.mixWithOthers = v }
     }
 
@@ -102,7 +105,11 @@ struct ContentView: View {
             let w = geo.size.width * CGFloat(pipWidthPercent)
             let h = w * CGFloat(pipHeightRatio)
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color.black)
+                // 预览底下垫渐变，拖背景透明度能直接看出背景变淡
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(LinearGradient(colors: [.purple, .blue, .teal], startPoint: .leading, endPoint: .trailing))
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color(red: 0.02, green: 0.06, blue: 0.10).opacity(pipBackgroundOpacity))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.25)))
                 HStack(spacing: 12) {
                     Text("850K/s").foregroundStyle(Color(speedHex: upColorHex))
@@ -758,7 +765,11 @@ struct ContentView: View {
                         HStack { Text("悬浮窗数字大小"); Spacer(); Text("\(Int(pipFontScale * 100))%").foregroundStyle(.secondary).monospacedDigit() }
                         Slider(value: $pipFontScale, in: 0.5...1.6, step: 0.05)
                     }
-                    Text("上面是实时预览，拖滑杆就变。宽度/高度改完停手会自动重启悬浮窗按新尺寸开（没开就下次开生效）；数字大小下一段就生效。悬浮窗出来后还能双指捏合缩放、拖动位置；占用画中画，跟视频画中画冲突。透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { Text("悬浮窗背景透明度"); Spacer(); Text("\(Int(pipBackgroundOpacity * 100))%").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $pipBackgroundOpacity, in: 0.0...1.0, step: 0.05)
+                    }
+                    Text("上面是实时预览，拖滑杆就变。宽度/高度改完停手会自动重启悬浮窗按新尺寸开（没开就下次开生效）；数字大小/背景透明度下一段就生效（背景透明度 100% 背景最实、0% 背景最淡，只管悬浮窗背景，跟上面的数字透明度分开；系统画中画视频本身不透，调低是背景变淡接近黑，不能透出底下软件）。悬浮窗出来后还能双指捏合缩放、拖动位置；占用画中画，跟视频画中画冲突。数字透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.pip.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
