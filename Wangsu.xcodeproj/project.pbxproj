@@ -13,6 +13,7 @@
 		0000000000000000000000CC /* FPSMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000068 /* FPSMonitor.swift */; };
 		0000000000000000000000CF /* NowPlayingIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000069 /* NowPlayingIsland.swift */; };
 		0000000000000000000000D1 /* PiPWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006D /* PiPWindow.swift */; };
+		0000000000000000000000D2 /* SystemMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000075 /* SystemMonitor.swift */; };
 		0000000000000000000000CD /* SharedSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000078 /* SharedSnapshot.swift */; };
 		0000000000000000000000CE /* SpeedActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000079 /* SpeedActivityAttributes.swift */; };
 		0000000000000000000000D3 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000006C /* Assets.xcassets */; };
@@ -61,6 +62,7 @@
 		000000000000000000000068 /* FPSMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "FPSMonitor.swift"; path = "FPSMonitor.swift"; sourceTree = "<group>"; };
 		000000000000000000000069 /* NowPlayingIsland.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "NowPlayingIsland.swift"; path = "NowPlayingIsland.swift"; sourceTree = "<group>"; };
 		00000000000000000000006D /* PiPWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "PiPWindow.swift"; path = "PiPWindow.swift"; sourceTree = "<group>"; };
+		000000000000000000000075 /* SystemMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "SystemMonitor.swift"; path = "SystemMonitor.swift"; sourceTree = "<group>"; };
 		00000000000000000000006A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; name = "Info.plist"; path = "Info.plist"; sourceTree = "<group>"; };
 		00000000000000000000006B /* Wangsu.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "Wangsu.entitlements"; path = "Wangsu.entitlements"; sourceTree = "<group>"; };
 		00000000000000000000006C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = "Assets.xcassets"; path = "Assets.xcassets"; sourceTree = "<group>"; };
@@ -116,6 +118,7 @@
 				000000000000000000000068 /* FPSMonitor.swift */,
 				000000000000000000000069 /* NowPlayingIsland.swift */,
 				00000000000000000000006D /* PiPWindow.swift */,
+				000000000000000000000075 /* SystemMonitor.swift */,
 				00000000000000000000006C /* Assets.xcassets */,
 				00000000000000000000006A /* Info.plist */,
 				00000000000000000000006B /* Wangsu.entitlements */,
@@ -258,6 +261,7 @@
 				0000000000000000000000CC /* FPSMonitor.swift in Sources */,
 				0000000000000000000000CF /* NowPlayingIsland.swift in Sources */,
 				0000000000000000000000D1 /* PiPWindow.swift in Sources */,
+				0000000000000000000000D2 /* SystemMonitor.swift in Sources */,
 				0000000000000000000000CD /* SharedSnapshot.swift in Sources */,
 				0000000000000000000000CE /* SpeedActivityAttributes.swift in Sources */,
 			);
@@ -337,7 +341,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Wangsu/Wangsu.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210011;
+				CURRENT_PROJECT_VERSION = 202612210015;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -360,7 +364,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Wangsu/Wangsu.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210011;
+				CURRENT_PROJECT_VERSION = 202612210015;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -384,7 +388,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = WangsuWidget/WangsuWidget.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210011;
+				CURRENT_PROJECT_VERSION = 202612210015;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WangsuWidget/Info.plist;
@@ -409,7 +413,7 @@
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_ENTITLEMENTS = WangsuWidget/WangsuWidget.entitlements;
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 202612210011;
+				CURRENT_PROJECT_VERSION = 202612210015;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = WangsuWidget/Info.plist;

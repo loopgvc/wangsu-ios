@@ -1,15 +1,15 @@
-
 import SwiftUI
 import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0011"
+    static let display = "v1.0.20261221-0015"
 }
 
 struct ContentView: View {
     @StateObject private var net = NetworkMonitor()
     @StateObject private var fpsMon = FPSMonitor()
+    @StateObject private var sys = SystemMonitor()
     @AppStorage("wangsu.mbps") private var useMbps = false
     @AppStorage("wangsu.showVPN") private var showVPN = true
     @AppStorage("wangsu.interval") private var interval = 1.0
@@ -21,14 +21,16 @@ struct ContentView: View {
 
     var body: some View {
         TabView {
-            speedPage.tabItem { Label("网速", systemImage: "speedometer") }
-            fpsPage.tabItem { Label("FPS", systemImage: "waveform.path.ecg") }
-            statsPage.tabItem { Label("统计", systemImage: "chart.bar.fill") }
+            dataCenterPage.tabItem { Label("数据中心", systemImage: "gauge.with.dots.needle.50percent") }
+            speedTestPage.tabItem { Label("网速测试", systemImage: "speedometer") }
+            wifiPage.tabItem { Label("Wi-Fi信号", systemImage: "wifi") }
+            statsPage.tabItem { Label("流量统计", systemImage: "chart.bar.fill") }
             settingsPage.tabItem { Label("设置", systemImage: "gearshape.fill") }
         }
         .preferredColorScheme(.dark)
         .onAppear {
             fpsMon.start()
+            sys.start()
             net.refreshInterval = interval
             net.islandMbps = useMbps
             net.island.fontScale = islandFontScale
@@ -82,97 +84,165 @@ struct ContentView: View {
             })
     }
 
-    // MARK: 网速页
-    private var speedPage: some View {
+    // MARK: 通用卡片样式（Net App 深色卡片风）
+    private func card<Content: View>(_ title: String, icon: String,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).foregroundStyle(.cyan)
+                Text(title).font(.headline)
+                Spacer()
+            }
+            content()
+        }
+        .padding(16)
+        .background(Color(red: 0.11, green: 0.11, blue: 0.13))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+    private func kv(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).foregroundStyle(.secondary)
+            Spacer()
+            Text(v).monospacedDigit().multilineTextAlignment(.trailing)
+        }.font(.subheadline)
+    }
+    private func bytesText(_ b: Double?) -> String {
+        guard let b else { return "--" }
+        return FormatSpeed.bytes(b)
+    }
+    private func pctText(_ v: Double?) -> String {
+        guard let v else { return "--" }
+        return String(format: "%.0f%%", v)
+    }
+    private func bar(_ fraction: Double, color: Color) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.10))
+                Capsule().fill(color)
+                    .frame(width: geo.size.width * CGFloat(max(0, min(1, fraction))))
+            }
+        }.frame(height: 8)
+    }
+
+    // MARK: 数据中心
+    private var dataCenterPage: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) {
-                    HStack {
-                        Image(systemName: net.networkName == "Wi-Fi" ? "wifi" : "antenna.radiowaves.left.and.right")
-                        Text("当前网络：\(net.networkName)").font(.headline)
-                        Spacer()
-                        Text(String(format: "%.0f FPS", fpsMon.fps)).foregroundStyle(.secondary)
-                    }
-                    bigCard(title: "下载", value: FormatSpeed.speed(net.downRate, mbps: useMbps), color: .cyan)
-                    bigCard(title: "上传", value: FormatSpeed.speed(net.upRate, mbps: useMbps), color: .orange)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("历史曲线（最近约 2 分钟）").font(.subheadline).foregroundStyle(.secondary)
-                        LineChart(down: net.historyDown, up: net.historyUp)
-                            .frame(height: 160)
-                        HStack {
-                            Label("下载", systemImage: "circle.fill").foregroundStyle(.cyan)
-                            Label("上传", systemImage: "circle.fill").foregroundStyle(.orange)
-                            Spacer()
-                            Text("峰值 下载 \(FormatSpeed.speed(net.peakDown, mbps: useMbps)) 上传 \(FormatSpeed.speed(net.peakUp, mbps: useMbps))")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.font(.caption)
-                    }
-                    .padding().background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 16))
-                    detailCard
-                    Button {
-                        net.toggleIsland()
-                    } label: {
-                        Label(net.islandOn ? "关闭灵动岛挂后台" : "开启灵动岛挂后台",
-                              systemImage: "capsule.fill").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Text("借正在播放占灵动岛：后台循环无声音频保活，歌名位置每秒显示网速数字，切到别的 App 也能看，LiveContainer 里也能挂。会占用正在播放，跟幻音坊等听歌软件冲突，谁后播谁占岛；听歌时先关掉这个。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let err = net.island.errorMessage {
-                        Text(err).font(.caption).foregroundStyle(.red)
-                    }
-                    Button {
-                        net.toggleLiveActivity()
-                    } label: {
-                        Label(net.liveActivityOn ? "关闭真装版灵动岛" : "开启真装版灵动岛（Live Activity）",
-                              systemImage: "capsule").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    Text("真装版灵动岛/锁屏小组件需要真装（SideStore 签名安装）才能用，LiveContainer 里用不了；上面的挂后台版 LC 里就能用。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button {
-                        net.togglePiP()
-                    } label: {
-                        Label(net.pipOn ? "关闭画中画悬浮窗" : "开启画中画悬浮窗",
-                              systemImage: "pip.fill").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    Text("画中画小窗显示网速数字，可拖动、可缩放，切到别的 App 也能看。占用画中画，跟视频类 App 的画中画冲突，同时只能开一个；看视频画中画时先关掉这个。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let err = net.pip.errorMessage {
-                        Text(err).font(.caption).foregroundStyle(.red)
-                    }
+                VStack(spacing: 14) {
+                    statusCard
+                    realtimeNetworkCard
+                    realtimeMonitorCard
+                    deviceCard
+                    motionCard
+                    cpuOverviewCard
+                    memoryOverviewCard
+                    batteryCard
+                    screenCard
+                    diskCard
+                    networkStatusCard
                 }.padding()
             }
-            .navigationTitle("实时网速")
+            .background(Color.black)
+            .navigationTitle("数据中心")
         }
     }
 
-    private func bigCard(title: String, value: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.subheadline).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 44, weight: .bold, design: .rounded))
-                .foregroundStyle(color).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.6)
+    private var statusCard: some View {
+        card("状态", icon: "dot.radiowaves.left.and.right") {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()),
+                                GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
+                statusItem("wifi", "Wi-Fi", net.networkName == "Wi-Fi" ? "已连接" : "未连接",
+                           on: net.networkName == "Wi-Fi")
+                statusItem("antenna.radiowaves.left.and.right", "蜂窝", net.networkName == "蜂窝数据" ? "使用中" : "待机",
+                           on: net.networkName == "蜂窝数据")
+                statusItem("bluetooth", "蓝牙", sys.bluetoothText, on: sys.bluetoothText == "已开启")
+                statusItem("cpu", "芯片", sys.chipName, on: true)
+                statusItem("calendar", "日期", dateText, on: true)
+                statusItem("speaker.wave.2.fill", "音量",
+                           sys.volume.map { String(format: "%.0f%%", $0 * 100) } ?? "--", on: true)
+                statusItem("battery.75percent", "电量",
+                           sys.batteryLevel.map { String(format: "%.0f%%", $0 * 100) } ?? "--", on: true)
+                statusItem("internaldrive.fill", "磁盘",
+                           sys.diskFree.map { "余 " + FormatSpeed.bytes($0) } ?? "--", on: true)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding().background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private var dateText: String {
+        let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"
+        return f.string(from: sys.now)
+    }
+    private func statusItem(_ icon: String, _ name: String, _ value: String, on: Bool) -> some View {
+        VStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundStyle(on ? Color.cyan : Color.gray)
+                .frame(width: 44, height: 44)
+                .background((on ? Color.cyan : Color.gray).opacity(0.15))
+                .clipShape(Circle())
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+        }
     }
 
-    private var detailCard: some View {
-        VStack(spacing: 10) {
-            row("Wi-Fi", net.wifiDownRate, net.wifiUpRate)
+    private var realtimeNetworkCard: some View {
+        card("实时网络", icon: "chart.bar.fill") {
+            BarChart(down: net.historyDown, up: net.historyUp)
+                .frame(height: 120)
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("下载").font(.caption).foregroundStyle(.secondary)
+                    Text(FormatSpeed.speed(net.downRate, mbps: useMbps))
+                        .font(.title3.bold()).foregroundStyle(.cyan).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("上传").font(.caption).foregroundStyle(.secondary)
+                    Text(FormatSpeed.speed(net.upRate, mbps: useMbps))
+                        .font(.title3.bold()).foregroundStyle(.orange).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+            }
+            kv("总使用量（今日）",
+               FormatSpeed.bytes(net.today.wifiDown + net.today.wifiUp + net.today.cellDown + net.today.cellUp))
+            kv("峰值", "下载 \(FormatSpeed.speed(net.peakDown, mbps: useMbps))  上传 \(FormatSpeed.speed(net.peakUp, mbps: useMbps))")
+            HStack(spacing: 12) {
+                Button {
+                    net.toggleIsland()
+                } label: {
+                    Label(net.islandOn ? "关闭灵动岛" : "在灵动岛显示", systemImage: "capsule.fill")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent)
+                Button {
+                    net.togglePiP()
+                } label: {
+                    Label(net.pipOn ? "关闭悬浮窗" : "在悬浮窗显示", systemImage: "pip.fill")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered)
+            }
+            Button {
+                net.toggleLiveActivity()
+            } label: {
+                Label(net.liveActivityOn ? "关闭真装版灵动岛" : "真装版灵动岛（Live Activity）",
+                      systemImage: "capsule").frame(maxWidth: .infinity)
+            }.buttonStyle(.bordered)
+            Text("灵动岛借正在播放占岛，LC 里也能挂，会跟听歌冲突谁后播谁占；悬浮窗是画中画小窗，可拖动缩放，跟视频画中画冲突；真装版要真装才能用。")
+                .font(.caption2).foregroundStyle(.secondary)
+            if let err = net.island.errorMessage {
+                Text(err).font(.caption).foregroundStyle(.red)
+            }
+            if let err = net.pip.errorMessage {
+                Text(err).font(.caption).foregroundStyle(.red)
+            }
             Divider()
+            row("Wi-Fi", net.wifiDownRate, net.wifiUpRate)
             row("蜂窝数据", net.cellDownRate, net.cellUpRate)
             if showVPN {
-                Divider()
                 row("VPN/代理隧道", net.vpnDownRate, net.vpnUpRate)
                 Text("总网速只算 Wi-Fi+蜂窝，隧道单独显示，避免重复计数。")
                     .font(.caption2).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .padding().background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 16))
     }
     private func row(_ name: String, _ d: Double, _ u: Double) -> some View {
         HStack {
@@ -183,43 +253,321 @@ struct ContentView: View {
         }.font(.subheadline)
     }
 
-    // MARK: FPS 页
-    private var fpsPage: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    bigCard(title: "当前 FPS（本软件界面）",
-                            value: String(format: "%.0f", fpsMon.fps), color: .green)
-                    HStack(spacing: 12) {
-                        miniStat("帧时间", String(format: "%.1f ms", fpsMon.frameMs))
-                        miniStat("平均", String(format: "%.0f", fpsMon.avgFPS))
-                        miniStat("最低", String(format: "%.0f", fpsMon.minFPS))
-                        miniStat("最高", String(format: "%.0f", fpsMon.maxFPS))
+    private var realtimeMonitorCard: some View {
+        card("实时数据监控", icon: "waveform.path.ecg") {
+            if sys.cpuCores.isEmpty {
+                kv("CPU", "--")
+            } else {
+                ForEach(Array(sys.cpuCores.enumerated()), id: \.offset) { i, v in
+                    HStack(spacing: 10) {
+                        Text("核心 \(i + 1)").font(.caption).foregroundStyle(.secondary)
+                            .frame(width: 52, alignment: .leading)
+                        bar(v / 100, color: v > 80 ? .red : (v > 50 ? .orange : .green))
+                        Text(String(format: "%.0f%%", v)).font(.caption).monospacedDigit()
+                            .frame(width: 44, alignment: .trailing)
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("FPS 曲线").font(.subheadline).foregroundStyle(.secondary)
-                        LineChart(down: fpsMon.history, up: [], fixedMax: max(60, fpsMon.refreshCap))
-                            .frame(height: 160)
-                    }
-                    .padding().background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 16))
-                    Text("屏幕刷新率上限 \(Int(fpsMon.refreshCap))Hz。FPS 只测本软件自己的界面，iOS 不允许读别的 App/游戏帧率。")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.padding()
+                }
             }
-            .navigationTitle("FPS")
+            Divider()
+            memRow("活跃", sys.memActive, .green)
+            memRow("不活跃", sys.memInactive, .yellow)
+            memRow("联动", sys.memWired, .purple)
+            memRow("压缩", sys.memCompressed, .orange)
+            memRow("空闲", sys.memFree, .gray)
+            Divider()
+            kv("磁盘读取", "--")
+            kv("磁盘写入", "--")
+            Text("磁盘读写系统不开放读取，显示 --。")
+                .font(.caption2).foregroundStyle(.secondary)
+            kv("系统状态", sys.thermalText)
+            kv("FPS（本软件界面）", String(format: "%.0f", fpsMon.fps))
         }
     }
-    private func miniStat(_ t: String, _ v: String) -> some View {
-        VStack(spacing: 4) {
-            Text(t).font(.caption).foregroundStyle(.secondary)
-            Text(v).font(.headline).monospacedDigit()
+    private func memRow(_ name: String, _ b: Double?, _ color: Color) -> some View {
+        HStack(spacing: 10) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .leading)
+            bar((b ?? 0) / max(1, sys.physicalMemory), color: color)
+            Text(bytesText(b)).font(.caption).monospacedDigit()
+                .frame(width: 76, alignment: .trailing)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 12)
-        .background(Color.white.opacity(0.06)).clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    // MARK: 统计页
+    private var deviceCard: some View {
+        card("设备", icon: "iphone") {
+            kv("机型", sys.deviceModelName)
+            kv("芯片", sys.chipName)
+            kv("系统", "iOS \(sys.iosVersion)")
+            kv("运行时间", uptimeText)
+            kv("内核", sys.kernelRelease)
+            kv("主机名", sys.hostName)
+        }
+    }
+    private var uptimeText: String {
+        let s = Int(sys.uptime)
+        let d = s / 86400, h = (s % 86400) / 3600, m = (s % 3600) / 60
+        if d > 0 { return "\(d) 天 \(h) 小时 \(m) 分" }
+        return "\(h) 小时 \(m) 分"
+    }
+
+    private var motionCard: some View {
+        card("运动传感器", icon: "gyroscope") {
+            Text("加速度计").font(.subheadline).foregroundStyle(.secondary)
+            LineChart(down: sys.accelHistory, up: [], fixedMax: 2.5)
+                .frame(height: 70)
+            Text(sys.accelText).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            Text("陀螺仪").font(.subheadline).foregroundStyle(.secondary)
+            LineChart(down: sys.gyroHistory, up: [], fixedMax: 3)
+                .frame(height: 70)
+            Text(sys.gyroText).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+        }
+    }
+
+    private var cpuOverviewCard: some View {
+        card("CPU 概览", icon: "cpu") {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("总占用").font(.caption).foregroundStyle(.secondary)
+                    Text(pctText(sys.cpuTotal)).font(.title.bold()).monospacedDigit()
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("核心数").font(.caption).foregroundStyle(.secondary)
+                    Text(sys.cpuCores.isEmpty ? "--" : "\(sys.cpuCores.count)")
+                        .font(.title3.bold()).monospacedDigit()
+                }
+            }
+            bar((sys.cpuTotal ?? 0) / 100, color: .green)
+            kv("芯片", sys.chipName)
+            kv("发热状态", sys.thermalText)
+        }
+    }
+
+    private var memoryOverviewCard: some View {
+        card("内存概览", icon: "memorychip") {
+            let used = (sys.memActive ?? 0) + (sys.memWired ?? 0) + (sys.memCompressed ?? 0)
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("已用（活跃+联动+压缩）").font(.caption).foregroundStyle(.secondary)
+                    Text(sys.memActive == nil ? "--" : FormatSpeed.bytes(used))
+                        .font(.title3.bold()).monospacedDigit()
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("总内存").font(.caption).foregroundStyle(.secondary)
+                    Text(FormatSpeed.bytes(sys.physicalMemory)).font(.title3.bold()).monospacedDigit()
+                }
+            }
+            bar(used / max(1, sys.physicalMemory), color: .cyan)
+            kv("空闲", bytesText(sys.memFree))
+            kv("不活跃", bytesText(sys.memInactive))
+        }
+    }
+
+    private var batteryCard: some View {
+        card("电池状态", icon: "battery.75percent") {
+            HStack {
+                Text(sys.batteryLevel.map { String(format: "%.0f%%", $0 * 100) } ?? "--")
+                    .font(.title.bold()).monospacedDigit()
+                Spacer()
+                Text(sys.batteryStateText).foregroundStyle(.secondary)
+            }
+            bar(sys.batteryLevel ?? 0, color: (sys.batteryLevel ?? 1) < 0.2 ? .red : .green)
+            Text("电池健康度、循环次数系统不开放给普通软件，显示 --。")
+                .font(.caption2).foregroundStyle(.secondary)
+            kv("健康度", "--")
+            kv("循环次数", "--")
+        }
+    }
+
+    private var screenCard: some View {
+        card("屏幕与显示", icon: "rectangle.inset.filled") {
+            let screen = UIScreen.main
+            let pxW = Int(screen.bounds.width * screen.scale)
+            let pxH = Int(screen.bounds.height * screen.scale)
+            kv("分辨率", "\(pxW) × \(pxH) px")
+            kv("逻辑尺寸", "\(Int(screen.bounds.width)) × \(Int(screen.bounds.height)) pt @\(Int(screen.scale))x")
+            kv("刷新率上限", "\(screen.maximumFramesPerSecond) Hz")
+            kv("当前 FPS（本软件）", String(format: "%.0f", fpsMon.fps))
+            kv("亮度", String(format: "%.0f%%", screen.brightness * 100))
+        }
+    }
+
+    private var diskCard: some View {
+        card("磁盘空间", icon: "internaldrive.fill") {
+            HStack(spacing: 18) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.10), lineWidth: 14)
+                    Circle()
+                        .trim(from: 0, to: diskUsedFraction)
+                        .stroke(Color.cyan, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    VStack(spacing: 0) {
+                        Text(String(format: "%.0f%%", diskUsedFraction * 100))
+                            .font(.headline).monospacedDigit()
+                        Text("已用").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }.frame(width: 104, height: 104)
+                VStack(alignment: .leading, spacing: 8) {
+                    kv("总容量", bytesText(sys.diskTotal))
+                    kv("已用", diskUsedText)
+                    kv("可用", bytesText(sys.diskFree))
+                }
+            }
+        }
+    }
+    private var diskUsedFraction: CGFloat {
+        guard let t = sys.diskTotal, let f = sys.diskFree, t > 0 else { return 0 }
+        return CGFloat(max(0, min(1, (t - f) / t)))
+    }
+    private var diskUsedText: String {
+        guard let t = sys.diskTotal, let f = sys.diskFree else { return "--" }
+        return FormatSpeed.bytes(max(0, t - f))
+    }
+
+    private var networkStatusCard: some View {
+        card("网络状态", icon: "network") {
+            kv("当前网络", net.networkName)
+            kv("本地 IP", sys.localIP)
+            HStack {
+                Text("公网 IP").foregroundStyle(.secondary)
+                Spacer()
+                Text(sys.publicIP).monospacedDigit()
+                Button {
+                    sys.publicIP = "--"
+                    sys.fetchPublicIP()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }.font(.subheadline)
+            kv("下载", FormatSpeed.speed(net.downRate, mbps: useMbps))
+            kv("上传", FormatSpeed.speed(net.upRate, mbps: useMbps))
+        }
+    }
+
+    // MARK: 网速测试
+    @State private var testRunning = false
+    @State private var testDownText = "--"
+    @State private var testUpText = "--"
+    @State private var testNote = "点开始测速，下载约 25MB、上传约 5MB，注意流量。"
+    private var speedTestPage: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    card("网速测试", icon: "speedometer") {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("下载").font(.caption).foregroundStyle(.secondary)
+                                Text(testDownText).font(.title2.bold()).foregroundStyle(.cyan)
+                                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("上传").font(.caption).foregroundStyle(.secondary)
+                                Text(testUpText).font(.title2.bold()).foregroundStyle(.orange)
+                                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                            }
+                        }
+                        Button {
+                            runSpeedTest()
+                        } label: {
+                            Label(testRunning ? "测速中…" : "开始测速", systemImage: "play.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(testRunning)
+                        Text(testNote).font(.caption).foregroundStyle(.secondary)
+                    }
+                    card("实时网速", icon: "chart.bar.fill") {
+                        BarChart(down: net.historyDown, up: net.historyUp).frame(height: 110)
+                        kv("下载", FormatSpeed.speed(net.downRate, mbps: useMbps))
+                        kv("上传", FormatSpeed.speed(net.upRate, mbps: useMbps))
+                        kv("当前网络", net.networkName)
+                    }
+                }.padding()
+            }
+            .background(Color.black)
+            .navigationTitle("网速测试")
+        }
+    }
+    private func runSpeedTest() {
+        testRunning = true
+        testDownText = "测中…"
+        testUpText = "--"
+        testNote = "正在测下载…"
+        Task {
+            let down = await Self.measureDownload()
+            await MainActor.run {
+                testDownText = down.map { FormatSpeed.speed($0, mbps: useMbps) } ?? "失败"
+                testNote = down == nil ? "下载测速失败，检查网络或代理后再试。" : "正在测上传…"
+                testUpText = "测中…"
+            }
+            let up = await Self.measureUpload()
+            await MainActor.run {
+                testUpText = up.map { FormatSpeed.speed($0, mbps: useMbps) } ?? "失败"
+                testNote = up == nil ? "上传测速失败（测速服务器可能连不上），下载结果可用。" : "测速完成。"
+                testRunning = false
+            }
+        }
+    }
+    private static func measureDownload() async -> Double? {
+        guard let url = URL(string: "https://cachefly.cachefly.net/100mb.test") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 30
+        req.setValue("bytes=0-26214399", forHTTPHeaderField: "Range")
+        let start = Date()
+        do {
+            let (data, _) = try await URLSession.shared.data(for: req)
+            let dt = Date().timeIntervalSince(start)
+            guard dt > 0.2, data.count > 100_000 else { return nil }
+            return Double(data.count) / dt
+        } catch { return nil }
+    }
+    private static func measureUpload() async -> Double? {
+        guard let url = URL(string: "https://speed.cloudflare.com/__up") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 30
+        let body = Data(repeating: 0x61, count: 5 * 1024 * 1024)
+        let start = Date()
+        do {
+            _ = try await URLSession.shared.upload(for: req, from: body)
+            let dt = Date().timeIntervalSince(start)
+            guard dt > 0.2 else { return nil }
+            return Double(body.count) / dt
+        } catch { return nil }
+    }
+
+    // MARK: Wi-Fi 信号
+    private var wifiPage: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 14) {
+                    card("Wi-Fi 信号", icon: "wifi") {
+                        kv("当前网络", net.networkName)
+                        kv("Wi-Fi 名称（SSID）", "--")
+                        kv("信号强度", "--")
+                        kv("本地 IP", sys.localIP)
+                        kv("公网 IP", sys.publicIP)
+                        Text("iOS 不开放 Wi-Fi 名称和信号强度给普通软件（要特殊权限），这里显示 --，不造假。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    card("实时网速", icon: "chart.bar.fill") {
+                        BarChart(down: net.historyDown, up: net.historyUp).frame(height: 110)
+                        row("Wi-Fi", net.wifiDownRate, net.wifiUpRate)
+                        row("蜂窝数据", net.cellDownRate, net.cellUpRate)
+                        if showVPN {
+                            row("VPN/代理隧道", net.vpnDownRate, net.vpnUpRate)
+                        }
+                    }
+                }.padding()
+            }
+            .background(Color.black)
+            .navigationTitle("Wi-Fi信号")
+        }
+    }
+
+    // MARK: 流量统计
     private var statsPage: some View {
         NavigationStack {
             List {
@@ -241,14 +589,14 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("统计")
+            .navigationTitle("流量统计")
         }
     }
     private func statRow(_ t: String, _ b: Double) -> some View {
         HStack { Text(t); Spacer(); Text(FormatSpeed.bytes(b)).monospacedDigit() }
     }
 
-    // MARK: 设置页
+    // MARK: 设置页（原有设置全保留，版本号在底部）
     private var settingsPage: some View {
         NavigationStack {
             List {
@@ -317,6 +665,40 @@ struct ContentView: View {
     }
 }
 
+/// 实时网络柱状图：下载青色柱、上传橙色柱
+struct BarChart: View {
+    var down: [Double]
+    var up: [Double]
+    var body: some View {
+        Canvas { ctx, size in
+            for i in 0...3 {
+                let y = size.height * CGFloat(i) / 3
+                var p = Path()
+                p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y))
+                ctx.stroke(p, with: .color(.white.opacity(0.10)), lineWidth: 1)
+            }
+            let n = max(down.count, up.count)
+            guard n > 0 else { return }
+            let maxV = max(1, (down + up).max() ?? 1)
+            let slot = size.width / CGFloat(max(60, n))
+            let barW = max(1.5, slot * 0.36)
+            for i in 0..<n {
+                let x = CGFloat(i) * slot
+                if i < down.count {
+                    let h = max(1.5, size.height * CGFloat(min(1, down[i] / maxV)) * 0.94)
+                    let rect = CGRect(x: x, y: size.height - h, width: barW, height: h)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(.cyan))
+                }
+                if i < up.count {
+                    let h = max(1.5, size.height * CGFloat(min(1, up[i] / maxV)) * 0.94)
+                    let rect = CGRect(x: x + barW + 1, y: size.height - h, width: barW, height: h)
+                    ctx.fill(Path(roundedRect: rect, cornerRadius: 1.5), with: .color(.orange))
+                }
+            }
+        }
+    }
+}
+
 struct LineChart: View {
     var down: [Double]
     var up: [Double]
@@ -324,7 +706,6 @@ struct LineChart: View {
     var body: some View {
         Canvas { ctx, size in
             let maxV = fixedMax ?? max(1, (down + up).max() ?? 1)
-            // 网格
             for i in 0...3 {
                 let y = size.height * CGFloat(i) / 3
                 var p = Path()
@@ -340,7 +721,7 @@ struct LineChart: View {
         guard values.count > 1 else { return }
         var p = Path()
         for (i, v) in values.enumerated() {
-            let x = size.width * CGFloat(i) / CGFloat(max(119, values.count - 1))
+            let x = size.width * CGFloat(i) / CGFloat(max(59, values.count - 1))
             let y = size.height - size.height * CGFloat(min(1, v / maxV)) * 0.92 - 2
             if i == 0 { p.move(to: CGPoint(x: x, y: y)) } else { p.addLine(to: CGPoint(x: x, y: y)) }
         }
