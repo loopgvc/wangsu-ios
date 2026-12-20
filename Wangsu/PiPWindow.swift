@@ -192,6 +192,12 @@ final class PiPWindow: NSObject, ObservableObject {
             return (String(split.first ?? "0"), split.count > 1 ? String(split[1]) : "")
         }
         let d = parts(down), u = parts(up)
+        // image(actions:) 是 @escaping 闭包，里面不能隐式引用 self 的属性，先取成本地值
+        let displayMode = self.displayMode
+        let fontScale = self.fontScale
+        let opacity = self.opacity
+        let upColorHex = self.upColorHex
+        let downColorHex = self.downColorHex
         return UIGraphicsImageRenderer(size: size).image { ctx in
             UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
