@@ -99,7 +99,19 @@ final class NowPlayingIsland: ObservableObject {
     }
 
     private func compact(_ bytesPerSec: Double, mbps: Bool) -> String {
-        FormatSpeed.speed(bytesPerSec, mbps: mbps).replacingOccurrences(of: " ", with: "")
+        // 小于 1KB/s 不显示数字，固定占位 --，免得小数字跳来跳去
+        if bytesPerSec < 1024 { return "--" }
+        return FormatSpeed.speed(bytesPerSec, mbps: mbps).replacingOccurrences(of: " ", with: "")
+    }
+
+    /// 当前是否横屏（别的软件横屏时本软件在后台，靠场景方向判断）
+    private var isLandscape: Bool {
+        for scene in UIApplication.shared.connectedScenes {
+            if let ws = scene as? UIWindowScene, ws.interfaceOrientation.isLandscape {
+                return true
+            }
+        }
+        return false
     }
 
     func updateNowPlaying() {
@@ -123,16 +135,19 @@ final class NowPlayingIsland: ObservableObject {
         ]
         // 紧凑态灵动岛不显示歌名，只显示封面缩略图+波形，
         // 所以把网速数字画进封面，每秒重画，岛上左边小图就能看数字
-        info[MPMediaItemPropertyArtwork] = Self.artwork(down: v.down, up: v.up, mbps: v.mbps)
+        // 横屏时封面数字隐藏（只剩深色底），转回竖屏自动恢复
+        info[MPMediaItemPropertyArtwork] = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: isLandscape)
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = .playing
     }
 
     /// 把上下行数字画进封面：左半边上传↑、右半边下载↓，并排显示。
     /// 紧凑态缩略图很小，字必须够大够粗，深底亮字才看得清。
-    private static func artwork(down: Double, up: Double, mbps: Bool) -> MPMediaItemArtwork {
+    private static func artwork(down: Double, up: Double, mbps: Bool, hidden: Bool = false) -> MPMediaItemArtwork {
         let size = CGSize(width: 400, height: 400)
         func parts(_ bps: Double) -> (value: String, unit: String) {
+            // 小于 1KB/s 显示固定占位 --，位置不跳动
+            if bps < 1024 { return ("--", "") }
             let s = FormatSpeed.speed(bps, mbps: mbps)
             let split = s.split(separator: " ", maxSplits: 1)
             return (String(split.first ?? "0"), split.count > 1 ? String(split[1]) : "")
@@ -141,6 +156,8 @@ final class NowPlayingIsland: ObservableObject {
         let image = UIGraphicsImageRenderer(size: size).image { ctx in
             UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
+            // 横屏隐藏：只画底色，不画箭头和数字
+            if hidden { return }
 
             // 中间一条 faint 分隔线，分清左右
             UIColor(white: 1, alpha: 0.18).setFill()
