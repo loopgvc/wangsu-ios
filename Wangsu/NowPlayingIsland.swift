@@ -105,7 +105,7 @@ final class NowPlayingIsland: ObservableObject {
     func updateNowPlaying() {
         guard isOn else { return }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
-        var title = "↓\(compact(v.down, mbps: v.mbps)) ↑\(compact(v.up, mbps: v.mbps))"
+        var title = "↑\(compact(v.up, mbps: v.mbps)) ↓\(compact(v.down, mbps: v.mbps))"
         // 后台时本软件界面不刷新，FPS 是旧值，不显示免得误导
         if UIApplication.shared.applicationState == .active, v.fps > 0 {
             title += " FPS\(Int(v.fps.rounded()))"
@@ -128,7 +128,7 @@ final class NowPlayingIsland: ObservableObject {
         MPNowPlayingInfoCenter.default().playbackState = .playing
     }
 
-    /// 把上下行数字画进封面：↓大字一行、↑大字一行、单位小字垫底。
+    /// 把上下行数字画进封面：左半边上传↑、右半边下载↓，并排显示。
     /// 紧凑态缩略图很小，字必须够大够粗，深底亮字才看得清。
     private static func artwork(down: Double, up: Double, mbps: Bool) -> MPMediaItemArtwork {
         let size = CGSize(width: 400, height: 400)
@@ -142,27 +142,42 @@ final class NowPlayingIsland: ObservableObject {
             UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
 
-            func drawLine(_ text: String, color: UIColor, centerY: CGFloat) {
-                var fontSize: CGFloat = 150
+            // 中间一条 faint 分隔线，分清左右
+            UIColor(white: 1, alpha: 0.18).setFill()
+            ctx.fill(CGRect(x: size.width / 2 - 1, y: 40, width: 2, height: size.height - 80))
+
+            func drawHalf(arrow: String, value: String, color: UIColor, centerX: CGFloat) {
+                let halfWidth = size.width / 2
+                // 箭头在上、数字在下，都在自己半边居中
+                let arrowAttrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 110, weight: .heavy),
+                    .foregroundColor: color,
+                ]
+                let arrowSize = (arrow as NSString).size(withAttributes: arrowAttrs)
+                (arrow as NSString).draw(
+                    at: CGPoint(x: centerX - arrowSize.width / 2, y: 55),
+                    withAttributes: arrowAttrs)
+
+                var fontSize: CGFloat = 130
                 var attrs: [NSAttributedString.Key: Any] = [:]
                 var ts = CGSize.zero
-                // 数字长了自动缩字，保证整行塞进封面宽度
+                // 数字长了自动缩字，保证塞进自己半边宽度
                 repeat {
                     attrs = [
                         .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy),
                         .foregroundColor: color,
                     ]
-                    ts = (text as NSString).size(withAttributes: attrs)
-                    fontSize -= 10
-                } while ts.width > size.width - 24 && fontSize > 40
-                (text as NSString).draw(
-                    at: CGPoint(x: (size.width - ts.width) / 2, y: centerY - ts.height / 2),
+                    ts = (value as NSString).size(withAttributes: attrs)
+                    fontSize -= 8
+                } while ts.width > halfWidth - 16 && fontSize > 36
+                (value as NSString).draw(
+                    at: CGPoint(x: centerX - ts.width / 2, y: 205),
                     withAttributes: attrs)
             }
 
-            // 只留上下行数字，不画「网速」等文字，数字放大居中
-            drawLine("↓\(d.value)", color: .systemCyan, centerY: 115)
-            drawLine("↑\(u.value)", color: .systemGreen, centerY: 285)
+            // 左边上传、右边下载，只留箭头和数字，不画「网速」等文字
+            drawHalf(arrow: "↑", value: u.value, color: .systemGreen, centerX: size.width * 0.25)
+            drawHalf(arrow: "↓", value: d.value, color: .systemCyan, centerX: size.width * 0.75)
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }
     }
