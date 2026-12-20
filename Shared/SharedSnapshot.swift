@@ -10,18 +10,52 @@ struct SharedSnapshot: Codable {
     var updatedAt: Date = Date()
 }
 enum SharedStore {
-    static let groupID = "group.com.ksi.wangsu"
+    /// entitlements 里声明的原始组名。SideStore 免费账号重签名会把实际
+    /// App Group 改成 group.com.ksi.wangsu.<TEAMID> 并写进 Info.plist 的
+    /// ALTAppGroups（同幻音坊小组件踩过的坑）：只认写死组名的话主 App
+    /// 写不进、小组件永远读不到。所以按 ALTAppGroups → bundle ID 推导
+    /// 带 Team 后缀 → 原始组名 解析候选，只碰 containerURL 非 nil 的
+    /// 已授权组（未授权 suite 部分签名组合下访问会杀进程）。
+    static let declaredGroupID = "group.com.ksi.wangsu"
     static let key = "wangsu.snapshot"
+    static var candidateGroupIDs: [String] {
+        var candidates: [String] = []
+        if let groups = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] {
+            candidates.append(contentsOf: groups)
+        }
+        if let bundleID = Bundle.main.bundleIdentifier {
+            var base = bundleID
+            if base.hasSuffix(".widget") { base = String(base.dropLast(".widget".count)) }
+            let prefix = "com.ksi.wangsu"
+            if base.hasPrefix(prefix + ".") {
+                let team = String(base.dropFirst(prefix.count + 1))
+                if !team.isEmpty && !team.contains(".") {
+                    candidates.append("\(declaredGroupID).\(team)")
+                }
+            }
+            candidates.append("group.\(base)")
+        }
+        candidates.append(declaredGroupID)
+        var seen = Set<String>()
+        return candidates.filter { seen.insert($0).inserted }
+    }
+    private static var authorizedDefaults: [UserDefaults] {
+        candidateGroupIDs
+            .filter { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil }
+            .compactMap { UserDefaults(suiteName: $0) }
+    }
     static func save(_ s: SharedSnapshot) {
-        guard let d = UserDefaults(suiteName: groupID),
-              let data = try? JSONEncoder().encode(s) else { return }
-        d.set(data, forKey: key)
+        guard let data = try? JSONEncoder().encode(s) else { return }
+        for d in authorizedDefaults { d.set(data, forKey: key) }
     }
     static func load() -> SharedSnapshot {
-        guard let d = UserDefaults(suiteName: groupID),
-              let data = d.data(forKey: key),
-              let s = try? JSONDecoder().decode(SharedSnapshot.self, from: data) else { return SharedSnapshot() }
-        return s
+        var best: SharedSnapshot?
+        for d in authorizedDefaults {
+            guard let data = d.data(forKey: key),
+                  let s = try? JSONDecoder().decode(SharedSnapshot.self, from: data) else { continue }
+            if best == nil || s.updatedAt > best!.updatedAt { best = s }
+        }
+        return best ?? SharedSnapshot()
     }
 }
 /// 灵动岛显示模式：上传+下载 / 只看上传 / 只看下载（LC封面版和真装版共用）
@@ -52,24 +86,28 @@ extension Color {
     }
 }
 enum FormatSpeed {
-    /// 网速数字格式（主界面/LC封面版/真装版灵动岛/画中画/小组件共用这一处）：
-    /// 几百 KB/s 不显示小数（如 850 KB/s）；大于 1 MB/s 只留一位小数（如 1.2 MB/s），
-    /// 到两位数 MB 就只显示整数（如 15 MB/s），免得数字挤。
+    /// 紧凑网速格式（灵动岛/悬浮窗/小组件/主界面共用，无箭头、无空格）：
+    /// 小于 1K 显示 --；几百 K 整数如 850K/s；M 一位小数去尾零，
+    /// 如 1M/s、1.2M/s、15M/s。用户 2026-12-21 明确要这个样式。
+    static func compact(_ bytesPerSec: Double) -> String {
+        if bytesPerSec < 1024 { return "--" }
+        let kb = bytesPerSec / 1024
+        if kb.rounded() < 1000 { return String(format: "%.0fK/s", kb) }
+        let mb = kb / 1024
+        if (mb * 10).rounded() / 10 < 1000 { return trim(mb) + "M/s" }
+        return trim(mb / 1024) + "G/s"
+    }
+    private static func trim(_ v: Double) -> String {
+        var t = String(format: "%.1f", v)
+        if t.hasSuffix(".0") { t = String(t.dropLast(2)) }
+        return t
+    }
     static func speed(_ bytesPerSec: Double, mbps: Bool) -> String {
         if mbps {
             let v = bytesPerSec * 8 / 1_000_000
-            return v >= 100 ? String(format: "%.0f Mbps", v) : String(format: "%.1f Mbps", v)
+            return v >= 100 ? String(format: "%.0fMbps", v) : trim(v) + "Mbps"
         }
-        if bytesPerSec < 1024 { return String(format: "%.0f B/s", bytesPerSec) }
-        let kb = bytesPerSec / 1024
-        // 不到 100 KB 保留一位小数；几百 KB 直接整数，不显示小数点
-        // （99.95 以上四舍五入会变成 100.0，提前按整数显示）
-        if kb < 99.95 { return String(format: "%.1f KB/s", kb) }
-        if kb < 1023.5 { return String(format: "%.0f KB/s", kb) }
-        let mb = kb / 1024
-        // 1 MB 以上只留一位小数，隐藏第二位；两位数 MB 只显示整数
-        if mb < 9.95 { return String(format: "%.1f MB/s", mb) }
-        return String(format: "%.0f MB/s", mb)
+        return compact(bytesPerSec)
     }
     static func bytes(_ b: Double) -> String {
         if b < 1024 { return String(format: "%.0f B", b) }

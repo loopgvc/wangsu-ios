@@ -119,8 +119,14 @@ final class PiPWindow: NSObject, ObservableObject {
         queue.preventsDisplaySleepDuringVideoPlayback = false
         player = queue
         attachHostView(player: queue)
-        guard let layer = playerLayer else { teardown(); return }
-        guard let c = AVPictureInPictureController(playerLayer: layer) else { teardown(); return }
+        guard let layer = playerLayer else {
+            errorMessage = "悬浮窗开启失败：找不到窗口"
+            teardown(); return
+        }
+        guard let c = AVPictureInPictureController(playerLayer: layer) else {
+            errorMessage = "悬浮窗开启失败：系统不支持画中画"
+            teardown(); return
+        }
         c.delegate = self
         c.canStartPictureInPictureAutomaticallyFromInline = true
         controller = c
@@ -497,18 +503,14 @@ final class PiPWindow: NSObject, ObservableObject {
         return pixelBuffer
     }
 
-    /// 左边上传、右边下载，只留数字不画箭头；小于 1KB/s 显示 --；
+    /// 左边上传、右边下载，一行紧凑数字如 850K/s、1M/s，无箭头；
     /// 横屏时只画底色不画数字。
     private func renderImage(down: Double, up: Double, mbps: Bool, hidden: Bool) -> UIImage {
         let size = CGSize(width: frameWidth, height: frameHeight)
-        func parts(_ bps: Double) -> (value: String, unit: String) {
-            if bps < 1024 { return ("--", "") }
-            let s = FormatSpeed.speed(bps, mbps: mbps)
-            let split = s.split(separator: " ", maxSplits: 1)
-            return (String(split.first ?? "0"), split.count > 1 ? String(split[1]) : "")
+        func text(_ bps: Double) -> String {
+            mbps ? FormatSpeed.speed(bps, mbps: true) : FormatSpeed.compact(bps)
         }
-        let d = parts(down), u = parts(up)
-        // image(actions:) 是 @escaping 闭包，里面不能隐式引用 self 的属性，先取成本地值
+        let d = text(down), u = text(up)
         let displayMode = self.displayMode
         let fontScale = self.fontScale
         let opacity = self.opacity
@@ -524,9 +526,9 @@ final class PiPWindow: NSObject, ObservableObject {
                 UIColor(white: 1, alpha: 0.18 * opacity).setFill()
                 ctx.fill(CGRect(x: size.width / 2 - 1, y: 24, width: 2, height: size.height - 48))
             }
-            func drawHalf(value: String, unit: String, color: UIColor, centerX: CGFloat) {
+            func drawHalf(_ value: String, color: UIColor, centerX: CGFloat) {
                 let halfWidth = displayMode == .both ? size.width / 2 : size.width
-                var fontSize: CGFloat = (displayMode == .both ? 104 : 128) * fontScale * (size.height / 200)
+                var fontSize: CGFloat = (displayMode == .both ? 92 : 120) * fontScale * (size.height / 200)
                 var attrs: [NSAttributedString.Key: Any] = [:]
                 var ts = CGSize.zero
                 repeat {
@@ -536,34 +538,23 @@ final class PiPWindow: NSObject, ObservableObject {
                     ]
                     ts = (value as NSString).size(withAttributes: attrs)
                     fontSize -= 6
-                } while ts.width > halfWidth - 24 && fontSize > 30
+                } while ts.width > halfWidth - 20 && fontSize > 28
                 (value as NSString).draw(
                     at: CGPoint(x: centerX - ts.width / 2,
-                                y: (size.height - ts.height) / 2 - 12),
+                                y: (size.height - ts.height) / 2),
                     withAttributes: attrs)
-                if !unit.isEmpty {
-                    let unitAttrs: [NSAttributedString.Key: Any] = [
-                        .font: UIFont.systemFont(ofSize: 30 * (size.height / 200), weight: .semibold),
-                        .foregroundColor: color.withAlphaComponent(opacity * 0.75),
-                    ]
-                    let us = (unit as NSString).size(withAttributes: unitAttrs)
-                    (unit as NSString).draw(
-                        at: CGPoint(x: centerX - us.width / 2,
-                                    y: (size.height + ts.height) / 2 - 16),
-                        withAttributes: unitAttrs)
-                }
             }
             let upRGB = SpeedColor.rgb(upColorHex)
             let downRGB = SpeedColor.rgb(downColorHex)
             let upColor = UIColor(red: upRGB.r, green: upRGB.g, blue: upRGB.b, alpha: 1)
             let downColor = UIColor(red: downRGB.r, green: downRGB.g, blue: downRGB.b, alpha: 1)
             if displayMode == .both {
-                drawHalf(value: u.value, unit: u.unit, color: upColor, centerX: size.width * 0.25)
-                drawHalf(value: d.value, unit: d.unit, color: downColor, centerX: size.width * 0.75)
+                drawHalf(u, color: upColor, centerX: size.width * 0.25)
+                drawHalf(d, color: downColor, centerX: size.width * 0.75)
             } else if displayMode == .upOnly {
-                drawHalf(value: u.value, unit: u.unit, color: upColor, centerX: size.width * 0.5)
+                drawHalf(u, color: upColor, centerX: size.width * 0.5)
             } else {
-                drawHalf(value: d.value, unit: d.unit, color: downColor, centerX: size.width * 0.5)
+                drawHalf(d, color: downColor, centerX: size.width * 0.5)
             }
         }
     }

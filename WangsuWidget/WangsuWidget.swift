@@ -47,48 +47,27 @@ struct WangsuWidget: Widget {
 }
 
 #if canImport(ActivityKit)
-/// 小于 1KB/s 显示 --，不显示具体小数字
+/// 紧凑格式无箭头：-- / 850K/s / 1M/s / 1.2M/s
 private func islandSpeed(_ bps: Double) -> String {
-    bps < 1024 ? "--" : FormatSpeed.speed(bps, mbps: false)
+    FormatSpeed.compact(bps)
 }
-/// 紧凑态拆成两行：上行只放数字，下行放箭头+单位（如 6.0 / ↑ K/s）
-private func islandSpeedParts(_ bps: Double) -> (value: String, unit: String) {
-    if bps < 1024 { return ("--", "K/s") }
-    let kb = bps / 1024
-    if kb < 99.95 { return (String(format: "%.1f", kb), "K/s") }
-    if kb < 1023.5 { return (String(format: "%.0f", kb), "K/s") }
-    let mb = kb / 1024
-    if mb < 9.95 { return (String(format: "%.1f", mb), "M/s") }
-    if mb < 1023.5 { return (String(format: "%.0f", mb), "M/s") }
-    return (String(format: "%.1f", mb / 1024), "G/s")
-}
-/// 紧凑态一侧：白字数字在上，小灰单位在下，箭头蓝/绿；平平更新，不做翻转动画
+/// 紧凑态一侧：一行数字如 850K/s、1M/s，无箭头；平平更新不翻转
 private struct CompactSpeedView: View {
     var bps: Double
-    var arrow: String
-    var arrowColor: Color
+    var color: Color
     var fontScale: Double
     var opacity: Double
     var body: some View {
-        let parts = islandSpeedParts(bps)
-        VStack(alignment: .center, spacing: 0) {
-            Text(parts.value)
-                .font(.system(size: 13 * fontScale, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(opacity))
-                .monospacedDigit()
-                .contentTransition(.identity)
-            HStack(spacing: 1) {
-                Text(arrow).foregroundStyle(arrowColor.opacity(opacity))
-                Text(parts.unit).foregroundStyle(Color.gray.opacity(opacity))
-            }
-            .font(.system(size: 9 * fontScale, weight: .semibold))
+        Text(islandSpeed(bps))
+            .font(.system(size: 13 * fontScale, weight: .semibold))
+            .foregroundStyle(color.opacity(opacity))
+            .monospacedDigit()
             .contentTransition(.identity)
-        }
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .frame(minWidth: 34)
-        .transaction { $0.animation = nil }
-        .animation(nil, value: bps)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(minWidth: 40)
+            .transaction { $0.animation = nil }
+            .animation(nil, value: bps)
     }
 }
 struct SpeedLiveActivity: Widget {
@@ -136,17 +115,17 @@ struct SpeedLiveActivity: Widget {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } compactLeading: {
-                // 紧凑态左边上传：数字上、↑K/s下（横屏隐藏/只看下载时不显示）
+                // 紧凑态左边上传：一行 850K/s 无箭头（横屏隐藏/只看下载时不显示）
                 if !context.state.hidden && context.state.displayMode.showUp {
-                    CompactSpeedView(bps: context.state.upBytesPerSec, arrow: "↑",
-                                     arrowColor: Color(red: 0.04, green: 0.52, blue: 1.0),
+                    CompactSpeedView(bps: context.state.upBytesPerSec,
+                                     color: Color(speedHex: context.state.upColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
                 }
             } compactTrailing: {
-                // 紧凑态右边下载：数字上、↓K/s下（横屏隐藏/只看上传时不显示）
+                // 紧凑态右边下载：一行 1M/s 无箭头（横屏隐藏/只看上传时不显示）
                 if !context.state.hidden && context.state.displayMode.showDown {
-                    CompactSpeedView(bps: context.state.downBytesPerSec, arrow: "↓",
-                                     arrowColor: Color(red: 0.19, green: 0.82, blue: 0.35),
+                    CompactSpeedView(bps: context.state.downBytesPerSec,
+                                     color: Color(speedHex: context.state.downColorHex),
                                      fontScale: context.state.fontScale, opacity: context.state.opacity)
                 }
             } minimal: {

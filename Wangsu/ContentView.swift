@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0405"
+    static let display = "v1.0.20261221-0435"
 }
 
 struct ContentView: View {
@@ -51,6 +51,8 @@ struct ContentView: View {
             net.pip.windowScale = pipSize
             net.liveUpColorHex = upColorHex
             net.liveDownColorHex = downColorHex
+            // 打开就自动开启灵动岛+悬浮窗（按上次想要的状态，默认全开）
+            net.autoStartIfNeeded()
         }
         .onChange(of: fpsMon.fps) { _, v in net.setFPS(v) }
         .onChange(of: interval) { _, v in net.refreshInterval = v }
@@ -209,13 +211,19 @@ struct ContentView: View {
             kv("总使用量（今日）",
                FormatSpeed.bytes(net.today.wifiDown + net.today.wifiUp + net.today.cellDown + net.today.cellUp))
             kv("峰值", "下载 \(FormatSpeed.speed(net.peakDown, mbps: useMbps))  上传 \(FormatSpeed.speed(net.peakUp, mbps: useMbps))")
+            Button {
+                net.startAll()
+            } label: {
+                Label(net.allOn ? "灵动岛+悬浮窗已开启" : "一键开启灵动岛+悬浮窗",
+                      systemImage: "capsule.fill").frame(maxWidth: .infinity)
+            }.buttonStyle(.borderedProminent)
             HStack(spacing: 12) {
                 Button {
                     net.toggleIsland()
                 } label: {
                     Label(net.islandOn ? "关闭灵动岛" : "在灵动岛显示", systemImage: "capsule.fill")
                         .frame(maxWidth: .infinity)
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(.bordered)
                 Button {
                     net.togglePiP()
                 } label: {
@@ -229,8 +237,11 @@ struct ContentView: View {
                 Label(net.liveActivityOn ? "关闭真装版灵动岛" : "真装版灵动岛（Live Activity）",
                       systemImage: "capsule").frame(maxWidth: .infinity)
             }.buttonStyle(.bordered)
-            Text("灵动岛借正在播放占岛，LC 里也能挂，会跟听歌冲突谁后播谁占；悬浮窗是画中画小窗，可拖动缩放，跟视频画中画冲突；真装版要真装才能用。")
+            Text("打开软件自动开启（关掉哪个下次就不自动开哪个）。数字如 850K/s、1M/s，无箭头，左上传右下载。灵动岛借正在播放占岛，会跟听歌冲突谁后播谁占；悬浮窗是画中画小窗，可拖动缩放。")
                 .font(.caption2).foregroundStyle(.secondary)
+            if let err = net.liveActivityError {
+                Text(err).font(.caption).foregroundStyle(.red)
+            }
             if let err = net.island.errorMessage {
                 Text(err).font(.caption).foregroundStyle(.red)
             }
@@ -683,8 +694,11 @@ struct ContentView: View {
                     Button(net.liveActivityOn ? "关闭真装版灵动岛" : "开启真装版灵动岛（Live Activity）") {
                         net.toggleLiveActivity()
                     }
-                    Text("真装版灵动岛和锁屏/桌面小组件要真装才能用；上面的挂后台版 LC 里就能用。")
+                    Text("真装版灵动岛和锁屏/桌面小组件要真装才能用；上面的挂后台版 LC 里就能用。打开软件自动开启，手动关掉的下次不自动开。")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let err = net.liveActivityError {
+                        Text(err).font(.caption).foregroundStyle(.red)
+                    }
                     Toggle("画中画悬浮窗", isOn: Binding(
                         get: { net.pipOn },
                         set: { _ in net.togglePiP() }))

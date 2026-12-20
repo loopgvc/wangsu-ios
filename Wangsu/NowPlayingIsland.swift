@@ -283,88 +283,52 @@ final class NowPlayingIsland: ObservableObject {
         updateNowPlaying()
     }
 
-    /// 把上下行数字画进封面，照真装版截图样式：左上传右下载，
-    /// 数字在上（白字），箭头+单位在下（上传箭头蓝、下载箭头绿、单位小灰）。
-    /// 紧凑态缩略图很小，字必须够大够粗，黑底才看得清。
+    /// 把上下行数字画进封面：左上传右下载，一行紧凑数字如
+    /// 850K/s、1M/s，无箭头（用户明确不要箭头）。紧凑态缩略图
+    /// 很小，字必须够大够粗，黑底才看得清。
     private static func artwork(down: Double, up: Double, mbps: Bool, hidden: Bool = false,
                                 scale: Double = 1.0, opacity: Double = 1.0,
                                 mode: SpeedDisplayMode = .both,
                                 upColorHex: String = SpeedColor.defaultUpHex,
                                 downColorHex: String = SpeedColor.defaultDownHex) -> MPMediaItemArtwork {
         let size = CGSize(width: 400, height: 400)
-        func parts(_ bps: Double) -> (value: String, unit: String) {
-            // 小于 1KB/s 显示固定占位 --，位置不跳动
-            if bps < 1024 { return ("--", mbps ? "Mbps" : "K/s") }
-            let s = FormatSpeed.speed(bps, mbps: mbps)
-            let split = s.split(separator: " ", maxSplits: 1)
-            var unit = split.count > 1 ? String(split[1]) : ""
-            // 单位照截图缩写：KB/s 显示 K/s，MB/s 显示 M/s
-            unit = unit.replacingOccurrences(of: "KB/s", with: "K/s")
-                       .replacingOccurrences(of: "MB/s", with: "M/s")
-            return (String(split.first ?? "0"), unit)
+        func text(_ bps: Double) -> String {
+            mbps ? FormatSpeed.speed(bps, mbps: true) : FormatSpeed.compact(bps)
         }
-        let d = parts(down), u = parts(up)
+        let d = text(down), u = text(up)
         let image = UIGraphicsImageRenderer(size: size).image { ctx in
             UIColor.black.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
-            // 横屏隐藏：只画底色，不画数字
             if hidden { return }
-
-            func drawHalf(value: String, unit: String, arrow: String,
-                          arrowColor: UIColor, centerX: CGFloat) {
+            func drawHalf(_ value: String, color: UIColor, centerX: CGFloat) {
                 let halfWidth = mode == .both ? size.width / 2 : size.width
-                // 上行数字：白字，数字长了自动缩字塞进自己半边
-                var fontSize: CGFloat = (mode == .both ? 118 : 150) * scale
-                var valueAttrs: [NSAttributedString.Key: Any] = [:]
+                var fontSize: CGFloat = (mode == .both ? 84 : 110) * scale
+                var attrs: [NSAttributedString.Key: Any] = [:]
                 var valueSize = CGSize.zero
                 repeat {
-                    valueAttrs = [
-                        .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .semibold),
-                        .foregroundColor: UIColor.white.withAlphaComponent(opacity),
+                    attrs = [
+                        .font: UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy),
+                        .foregroundColor: color.withAlphaComponent(opacity),
                     ]
-                    valueSize = (value as NSString).size(withAttributes: valueAttrs)
-                    fontSize -= 8
-                } while valueSize.width > halfWidth - 12 && fontSize > 36
-                // 下行箭头+单位：箭头蓝/绿，单位小灰
-                let unitFontSize: CGFloat = (mode == .both ? 52 : 64) * scale
-                let arrowAttrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: unitFontSize, weight: .semibold),
-                    .foregroundColor: arrowColor.withAlphaComponent(opacity),
-                ]
-                let unitAttrs: [NSAttributedString.Key: Any] = [
-                    .font: UIFont.systemFont(ofSize: unitFontSize, weight: .semibold),
-                    .foregroundColor: UIColor.gray.withAlphaComponent(opacity),
-                ]
-                let arrowSize = (arrow as NSString).size(withAttributes: arrowAttrs)
-                let unitSize = (unit as NSString).size(withAttributes: unitAttrs)
-                let gap: CGFloat = 4
-                let unitLineWidth = arrowSize.width + gap + unitSize.width
-                let totalHeight = valueSize.height + max(arrowSize.height, unitSize.height)
-                let topY = (size.height - totalHeight) / 2
+                    valueSize = (value as NSString).size(withAttributes: attrs)
+                    fontSize -= 6
+                } while valueSize.width > halfWidth - 10 && fontSize > 28
                 (value as NSString).draw(
-                    at: CGPoint(x: centerX - valueSize.width / 2, y: topY),
-                    withAttributes: valueAttrs)
-                let unitY = topY + valueSize.height
-                var x = centerX - unitLineWidth / 2
-                (arrow as NSString).draw(at: CGPoint(x: x, y: unitY), withAttributes: arrowAttrs)
-                x += arrowSize.width + gap
-                (unit as NSString).draw(at: CGPoint(x: x, y: unitY), withAttributes: unitAttrs)
+                    at: CGPoint(x: centerX - valueSize.width / 2,
+                                y: (size.height - valueSize.height) / 2),
+                    withAttributes: attrs)
             }
-
-            // 左边上传（蓝箭头）、右边下载（绿箭头）；只看一个时单个居中放大
-            let blue = UIColor(red: 0.04, green: 0.52, blue: 1.0, alpha: 1)
-            let green = UIColor(red: 0.19, green: 0.82, blue: 0.35, alpha: 1)
+            let upRGB = SpeedColor.rgb(upColorHex)
+            let downRGB = SpeedColor.rgb(downColorHex)
+            let upColor = UIColor(red: upRGB.r, green: upRGB.g, blue: upRGB.b, alpha: 1)
+            let downColor = UIColor(red: downRGB.r, green: downRGB.g, blue: downRGB.b, alpha: 1)
             if mode == .both {
-                drawHalf(value: u.value, unit: u.unit, arrow: "↑", arrowColor: blue,
-                         centerX: size.width * 0.25)
-                drawHalf(value: d.value, unit: d.unit, arrow: "↓", arrowColor: green,
-                         centerX: size.width * 0.75)
+                drawHalf(u, color: upColor, centerX: size.width * 0.25)
+                drawHalf(d, color: downColor, centerX: size.width * 0.75)
             } else if mode == .upOnly {
-                drawHalf(value: u.value, unit: u.unit, arrow: "↑", arrowColor: blue,
-                         centerX: size.width * 0.5)
+                drawHalf(u, color: upColor, centerX: size.width * 0.5)
             } else {
-                drawHalf(value: d.value, unit: d.unit, arrow: "↓", arrowColor: green,
-                         centerX: size.width * 0.5)
+                drawHalf(d, color: downColor, centerX: size.width * 0.5)
             }
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }

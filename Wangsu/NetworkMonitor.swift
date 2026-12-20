@@ -39,6 +39,7 @@ final class NetworkMonitor: ObservableObject {
     @Published var sessionUp: Double = 0
     @Published var today = TodayTraffic()
     @Published var liveActivityOn: Bool = false
+    @Published var liveActivityError: String?
     /// 借正在播放占灵动岛挂后台（LC 里也能用）
     let island = NowPlayingIsland()
     @Published var islandOn: Bool = false
@@ -47,6 +48,22 @@ final class NetworkMonitor: ObservableObject {
     let pip = PiPWindow()
     @Published var pipOn: Bool = false
     var islandMbps: Bool = false
+    /// 用户想要的状态（持久化）：默认全开，打开软件自动开启灵动岛+悬浮窗，
+    /// 不用每次分别点三个开关；用户手动关掉哪个，下次打开就不自动开哪个。
+    private var wantIsland: Bool {
+        get { UserDefaults.standard.object(forKey: "wangsu.wantIsland") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "wangsu.wantIsland") }
+    }
+    private var wantPiP: Bool {
+        get { UserDefaults.standard.object(forKey: "wangsu.wantPiP") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "wangsu.wantPiP") }
+    }
+    private var wantLiveActivity: Bool {
+        get { UserDefaults.standard.object(forKey: "wangsu.wantLiveActivity") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "wangsu.wantLiveActivity") }
+    }
+    private var didAutoStart = false
+    private var tickCount = 0
     /// 真装版灵动岛数字大小/透明度，跟设置页滑杆同步
     var liveFontScale: Double = 1.0
     var liveOpacity: Double = 1.0
@@ -98,10 +115,18 @@ final class NetworkMonitor: ObservableObject {
     func toggleIsland() {
         if island.isOn {
             island.stop()
+            wantIsland = false
         } else {
+            wantIsland = true
             island.start()
             if island.isOn { island.updateNowPlaying() }
         }
+        islandOn = island.isOn
+    }
+    func startIslandIfWanted() {
+        guard wantIsland, !island.isOn else { return }
+        island.start()
+        if island.isOn { island.updateNowPlaying() }
         islandOn = island.isOn
     }
 
@@ -110,10 +135,45 @@ final class NetworkMonitor: ObservableObject {
     func togglePiP() {
         if pip.isOn {
             pip.stop()
+            wantPiP = false
         } else {
+            wantPiP = true
             pip.start()
         }
         pipOn = pip.isOn
+    }
+    func startPiPIfWanted() {
+        guard wantPiP, !pip.isOn else { return }
+        pip.start()
+        pipOn = pip.isOn
+    }
+
+    /// 一键开启：真装灵动岛 + 正在播放岛 + 悬浮窗全开。
+    /// 顺序：先悬浮窗、后正在播放岛，免得悬浮窗视频把正在播放抢走；
+    /// 岛延后 1.5 秒接管，悬浮窗小窗不受影响。
+    func startAll() {
+        wantIsland = true; wantPiP = true; wantLiveActivity = true
+        startLiveActivityIfWanted()
+        startPiPIfWanted()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            self.startIslandIfWanted()
+        }
+    }
+    var allOn: Bool { islandOn && pipOn }
+    /// 打开软件自动开启（每进程一次），按用户上次想要的状态。
+    func autoStartIfNeeded() {
+        guard !didAutoStart else { return }
+        didAutoStart = true
+        adoptExistingLiveActivity()
+        if wantLiveActivity { startLiveActivityIfWanted() }
+        if wantPiP { startPiPIfWanted() }
+        if wantIsland {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                self.startIslandIfWanted()
+            }
+        }
     }
 
     func setFPS(_ v: Double) { fpsValue = v }
@@ -201,6 +261,10 @@ final class NetworkMonitor: ObservableObject {
             networkName: networkName,
             todayDown: today.wifiDown + today.cellDown,
             todayUp: today.wifiUp + today.cellUp, updatedAt: t))
+        tickCount += 1
+        if tickCount % 5 == 0 {
+            WidgetCenter.shared.reloadTimelines(ofKind: "WangsuWidget")
+        }
         updateLiveActivity()
         if islandOn != island.isOn { islandOn = island.isOn }
         if pipOn != pip.isOn { pipOn = pip.isOn }
@@ -255,13 +319,41 @@ final class NetworkMonitor: ObservableObject {
     }
 
     // MARK: Live Activity（灵动岛/锁屏）
+    /// 软件重开后接管系统里还活着的实时活动，别重复开/误以为没开。
+    func adoptExistingLiveActivity() {
+        #if canImport(ActivityKit)
+        guard activity == nil else { return }
+        let existing = Activity<SpeedActivityAttributes>.activities
+        if let first = existing.first {
+            activity = first
+            liveActivityOn = true
+            liveActivityError = nil
+            // 多余的结束掉，只留一个
+            for extra in existing.dropFirst() {
+                Task { await extra.end(nil, dismissalPolicy: .immediate) }
+            }
+            updateLiveActivity()
+        }
+        #endif
+    }
+    func startLiveActivityIfWanted() {
+        guard wantLiveActivity, !liveActivityOn else { return }
+        adoptExistingLiveActivity()
+        if !liveActivityOn { toggleLiveActivity() }
+    }
     func toggleLiveActivity() {
         #if canImport(ActivityKit)
         if liveActivityOn {
             let a = activity; activity = nil; liveActivityOn = false
+            wantLiveActivity = false
             Task { await a?.end(nil, dismissalPolicy: .immediate) }
         } else {
-            guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            wantLiveActivity = true
+            guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+                liveActivityError = "真装版灵动岛没开：去设置 > 网速 > 实时活动 打开"
+                liveActivityOn = false
+                return
+            }
             DeviceOrientationMonitor.shared.start()
             let attrs = SpeedActivityAttributes(title: "实时网速")
             let state = SpeedActivityAttributes.ContentState(
@@ -275,8 +367,10 @@ final class NetworkMonitor: ObservableObject {
                     content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(30)),
                     pushType: nil)
                 liveActivityOn = true
+                liveActivityError = nil
             } catch {
                 liveActivityOn = false
+                liveActivityError = "真装版灵动岛开启失败：\(error.localizedDescription)"
             }
         }
         #endif
