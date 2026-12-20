@@ -23,6 +23,12 @@ enum SharedStore {
         return s
     }
 }
+/// 灵动岛显示模式：上传+下载 / 只看上传 / 只看下载（LC封面版和真装版共用）
+enum SpeedDisplayMode: String, Codable, Hashable, CaseIterable {
+    case both, upOnly, downOnly
+    var showUp: Bool { self != .downOnly }
+    var showDown: Bool { self != .upOnly }
+}
 enum FormatSpeed {
     static func speed(_ bytesPerSec: Double, mbps: Bool) -> String {
         if mbps {

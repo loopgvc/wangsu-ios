@@ -17,6 +17,8 @@ final class NowPlayingIsland: ObservableObject {
     /// 数字大小倍率 / 透明度，设置页滑杆调整并持久化
     var fontScale: Double = 1.0
     var opacity: Double = 1.0
+    /// 显示模式：上传+下载/只看上传/只看下载
+    var displayMode: SpeedDisplayMode = .both
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
     private let engine = AVAudioEngine()
@@ -34,6 +36,7 @@ final class NowPlayingIsland: ObservableObject {
     private var cachedArtworkHidden = false
     private var cachedArtworkScale: Double = -1
     private var cachedArtworkOpacity: Double = -1
+    private var cachedArtworkMode: SpeedDisplayMode?
     private var lastTitle = ""
     private var lastNetwork = "\u{0}"
 
@@ -122,7 +125,7 @@ final class NowPlayingIsland: ObservableObject {
     }
 
     /// 当前是否横屏（别的软件横屏时本软件在后台，靠场景方向判断）
-    private var isLandscape: Bool {
+    var isLandscapeNow: Bool {
         for scene in UIApplication.shared.connectedScenes {
             if let ws = scene as? UIWindowScene, ws.interfaceOrientation.isLandscape {
                 return true
@@ -134,7 +137,10 @@ final class NowPlayingIsland: ObservableObject {
     func updateNowPlaying() {
         guard isOn else { return }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
-        var title = "↑\(compact(v.up, mbps: v.mbps)) ↓\(compact(v.down, mbps: v.mbps))"
+        var titleParts: [String] = []
+        if displayMode.showUp { titleParts.append("↑\(compact(v.up, mbps: v.mbps))") }
+        if displayMode.showDown { titleParts.append("↓\(compact(v.down, mbps: v.mbps))") }
+        var title = titleParts.joined(separator: " ")
         // 后台时本软件界面不刷新，FPS 是旧值，不显示免得误导
         if UIApplication.shared.applicationState == .active, v.fps > 0 {
             title += " FPS\(Int(v.fps.rounded()))"
@@ -155,7 +161,7 @@ final class NowPlayingIsland: ObservableObject {
         // 每换一次封面系统就播翻转动画，所以数值变化不大时复用旧封面，
         // 只在档位明显变化（相对变化超 25% 或跨过 1KB 显示门槛）时才重画。
         // 横屏时封面数字隐藏（只剩深色底），转回竖屏自动恢复
-        let hidden = isLandscape
+        let hidden = isLandscapeNow
         func bigChange(_ new: Double, _ old: Double) -> Bool {
             if (new < 1024) != (old < 1024) { return true }
             if new < 1024 { return false }
@@ -166,17 +172,19 @@ final class NowPlayingIsland: ObservableObject {
             || v.mbps != cachedArtworkMbps
             || fontScale != cachedArtworkScale
             || opacity != cachedArtworkOpacity
+            || displayMode != cachedArtworkMode
             || bigChange(v.down, cachedArtworkDown)
             || bigChange(v.up, cachedArtworkUp)
         if artworkChanged {
             cachedArtwork = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden,
-                                         scale: fontScale, opacity: opacity)
+                                         scale: fontScale, opacity: opacity, mode: displayMode)
             cachedArtworkDown = v.down
             cachedArtworkUp = v.up
             cachedArtworkMbps = v.mbps
             cachedArtworkHidden = hidden
             cachedArtworkScale = fontScale
             cachedArtworkOpacity = opacity
+            cachedArtworkMode = displayMode
         }
         // 歌名、网络、封面都没变就不重复提交，免得系统反复刷新/翻转
         if !artworkChanged && title == lastTitle && v.network == lastNetwork {
@@ -199,7 +207,8 @@ final class NowPlayingIsland: ObservableObject {
     /// 把上下行数字画进封面：左半边上传↑、右半边下载↓，并排显示。
     /// 紧凑态缩略图很小，字必须够大够粗，深底亮字才看得清。
     private static func artwork(down: Double, up: Double, mbps: Bool, hidden: Bool = false,
-                                scale: Double = 1.0, opacity: Double = 1.0) -> MPMediaItemArtwork {
+                                scale: Double = 1.0, opacity: Double = 1.0,
+                                mode: SpeedDisplayMode = .both) -> MPMediaItemArtwork {
         let size = CGSize(width: 400, height: 400)
         func parts(_ bps: Double) -> (value: String, unit: String) {
             // 小于 1KB/s 显示固定占位 --，位置不跳动
@@ -215,12 +224,14 @@ final class NowPlayingIsland: ObservableObject {
             // 横屏隐藏：只画底色，不画箭头和数字
             if hidden { return }
 
-            // 中间一条 faint 分隔线，分清左右
-            UIColor(white: 1, alpha: 0.18 * opacity).setFill()
-            ctx.fill(CGRect(x: size.width / 2 - 1, y: 40, width: 2, height: size.height - 80))
+            // 两个都显示时中间一条 faint 分隔线，分清左右；只看一个时居中不画线
+            if mode == .both {
+                UIColor(white: 1, alpha: 0.18 * opacity).setFill()
+                ctx.fill(CGRect(x: size.width / 2 - 1, y: 40, width: 2, height: size.height - 80))
+            }
 
             func drawHalf(arrow: String, value: String, color: UIColor, centerX: CGFloat) {
-                let halfWidth = size.width / 2
+                let halfWidth = mode == .both ? size.width / 2 : size.width
                 // 箭头在上、数字在下，都在自己半边居中
                 let arrowAttrs: [NSAttributedString.Key: Any] = [
                     .font: UIFont.systemFont(ofSize: 110 * scale, weight: .heavy),
@@ -248,9 +259,16 @@ final class NowPlayingIsland: ObservableObject {
                     withAttributes: attrs)
             }
 
-            // 左边上传、右边下载，只留箭头和数字，不画「网速」等文字
-            drawHalf(arrow: "↑", value: u.value, color: .systemGreen, centerX: size.width * 0.25)
-            drawHalf(arrow: "↓", value: d.value, color: .systemCyan, centerX: size.width * 0.75)
+            // 左边上传、右边下载，只留箭头和数字，不画「网速」等文字；
+            // 只看上传/只看下载时单个居中放大
+            if mode == .both {
+                drawHalf(arrow: "↑", value: u.value, color: .systemGreen, centerX: size.width * 0.25)
+                drawHalf(arrow: "↓", value: d.value, color: .systemCyan, centerX: size.width * 0.75)
+            } else if mode == .upOnly {
+                drawHalf(arrow: "↑", value: u.value, color: .systemGreen, centerX: size.width * 0.5)
+            } else {
+                drawHalf(arrow: "↓", value: d.value, color: .systemCyan, centerX: size.width * 0.5)
+            }
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }
     }

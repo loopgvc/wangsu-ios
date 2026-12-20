@@ -46,6 +46,8 @@ final class NetworkMonitor: ObservableObject {
     /// 真装版灵动岛数字大小/透明度，跟设置页滑杆同步
     var liveFontScale: Double = 1.0
     var liveOpacity: Double = 1.0
+    /// 真装版灵动岛显示模式，跟设置同步
+    var liveDisplayMode: SpeedDisplayMode = .both
 
     var refreshInterval: Double = 1.0 { didSet { restartTimer() } }
     private var timer: Timer?
@@ -244,7 +246,8 @@ final class NetworkMonitor: ObservableObject {
             let state = SpeedActivityAttributes.ContentState(
                 downBytesPerSec: downRate, upBytesPerSec: upRate,
                 networkName: networkName, fps: fpsValue, updatedAt: Date(),
-                fontScale: liveFontScale, opacity: liveOpacity)
+                fontScale: liveFontScale, opacity: liveOpacity,
+                displayMode: liveDisplayMode, hidden: island.isLandscapeNow)
             do {
                 activity = try Activity.request(attributes: attrs,
                     content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(30)),
@@ -263,7 +266,8 @@ final class NetworkMonitor: ObservableObject {
         let state = SpeedActivityAttributes.ContentState(
             downBytesPerSec: downRate, upBytesPerSec: upRate,
             networkName: networkName, fps: fpsValue, updatedAt: Date(),
-            fontScale: liveFontScale, opacity: liveOpacity)
+            fontScale: liveFontScale, opacity: liveOpacity,
+            displayMode: liveDisplayMode, hidden: island.isLandscapeNow)
         Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(30))) }
         #endif
     }

@@ -58,12 +58,16 @@ struct SpeedLiveActivity: Widget {
             HStack(spacing: 16) {
                 VStack(alignment: .leading) {
                     Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
-                    Text("↑ \(islandSpeed(context.state.upBytesPerSec))")
-                        .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                        .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
-                    Text("↓ \(islandSpeed(context.state.downBytesPerSec))")
-                        .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                        .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
+                    if !context.state.hidden && context.state.displayMode.showUp {
+                        Text("↑ \(islandSpeed(context.state.upBytesPerSec))")
+                            .font(.system(size: 20 * context.state.fontScale, weight: .bold))
+                            .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
+                    }
+                    if !context.state.hidden && context.state.displayMode.showDown {
+                        Text("↓ \(islandSpeed(context.state.downBytesPerSec))")
+                            .font(.system(size: 20 * context.state.fontScale, weight: .bold))
+                            .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
+                    }
                 }
                 Spacer()
                 VStack {
@@ -77,12 +81,12 @@ struct SpeedLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Text("↑\(islandSpeed(context.state.upBytesPerSec))")
+                    Text(!context.state.hidden && context.state.displayMode.showUp ? "↑\(islandSpeed(context.state.upBytesPerSec))" : "")
                         .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
                         .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text("↓\(islandSpeed(context.state.downBytesPerSec))")
+                    Text(!context.state.hidden && context.state.displayMode.showDown ? "↓\(islandSpeed(context.state.downBytesPerSec))" : "")
                         .font(.system(size: 15 * context.state.fontScale, weight: .semibold))
                         .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
                 }
@@ -91,13 +95,13 @@ struct SpeedLiveActivity: Widget {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } compactLeading: {
-                // 紧凑态左边上传
-                Text("↑\(islandSpeed(context.state.upBytesPerSec))")
+                // 紧凑态左边上传（横屏隐藏/只看下载时不显示）
+                Text(!context.state.hidden && context.state.displayMode.showUp ? "↑\(islandSpeed(context.state.upBytesPerSec))" : "")
                     .font(.system(size: 12 * context.state.fontScale, weight: .semibold))
                     .foregroundStyle(.orange.opacity(context.state.opacity)).monospacedDigit()
             } compactTrailing: {
-                // 紧凑态右边下载
-                Text("↓\(islandSpeed(context.state.downBytesPerSec))")
+                // 紧凑态右边下载（横屏隐藏/只看上传时不显示）
+                Text(!context.state.hidden && context.state.displayMode.showDown ? "↓\(islandSpeed(context.state.downBytesPerSec))" : "")
                     .font(.system(size: 12 * context.state.fontScale, weight: .semibold))
                     .foregroundStyle(.cyan.opacity(context.state.opacity)).monospacedDigit()
             } minimal: {

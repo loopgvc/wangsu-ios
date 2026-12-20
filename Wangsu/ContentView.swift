@@ -3,7 +3,7 @@ import SwiftUI
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261220-2339"
+    static let display = "v1.0.20261220-2341"
 }
 
 struct ContentView: View {
@@ -14,6 +14,7 @@ struct ContentView: View {
     @AppStorage("wangsu.interval") private var interval = 1.0
     @AppStorage("wangsu.islandFontScale") private var islandFontScale = 1.0
     @AppStorage("wangsu.islandOpacity") private var islandOpacity = 1.0
+    @AppStorage("wangsu.displayMode") private var displayModeRaw = SpeedDisplayMode.both.rawValue
 
     var body: some View {
         TabView {
@@ -31,12 +32,20 @@ struct ContentView: View {
             net.island.opacity = islandOpacity
             net.liveFontScale = islandFontScale
             net.liveOpacity = islandOpacity
+            let mode = SpeedDisplayMode(rawValue: displayModeRaw) ?? .both
+            net.island.displayMode = mode
+            net.liveDisplayMode = mode
         }
         .onChange(of: fpsMon.fps) { _, v in net.setFPS(v) }
         .onChange(of: interval) { _, v in net.refreshInterval = v }
         .onChange(of: useMbps) { _, v in net.islandMbps = v }
         .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork(); net.liveFontScale = v; net.refreshLiveActivity() }
         .onChange(of: islandOpacity) { _, v in net.island.opacity = v; net.island.refreshArtwork(); net.liveOpacity = v; net.refreshLiveActivity() }
+        .onChange(of: displayModeRaw) { _, v in
+            let mode = SpeedDisplayMode(rawValue: v) ?? .both
+            net.island.displayMode = mode; net.island.refreshArtwork()
+            net.liveDisplayMode = mode; net.refreshLiveActivity()
+        }
     }
 
     // MARK: 网速页
@@ -215,6 +224,13 @@ struct ContentView: View {
                     if let err = net.island.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
                     }
+                    Picker("显示模式", selection: $displayModeRaw) {
+                        Text("上传+下载").tag(SpeedDisplayMode.both.rawValue)
+                        Text("只看上传").tag(SpeedDisplayMode.upOnly.rawValue)
+                        Text("只看下载").tag(SpeedDisplayMode.downOnly.rawValue)
+                    }.pickerStyle(.segmented)
+                    Text("横屏时灵动岛数字自动隐藏，转回竖屏恢复。")
+                        .font(.caption).foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack { Text("数字大小"); Spacer(); Text("\(Int(islandFontScale * 100))%").foregroundStyle(.secondary).monospacedDigit() }
                         Slider(value: $islandFontScale, in: 0.6...1.4, step: 0.05)
