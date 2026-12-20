@@ -68,7 +68,7 @@ final class PiPWindow: NSObject, ObservableObject {
         player = queue
         attachHostView(player: queue)
         guard let layer = playerLayer else { teardown(); return }
-        let c = AVPictureInPictureController(playerLayer: layer)
+        guard let c = AVPictureInPictureController(playerLayer: layer) else { teardown(); return }
         c.delegate = self
         c.canStartPictureInPictureAutomaticallyFromInline = true
         controller = c
