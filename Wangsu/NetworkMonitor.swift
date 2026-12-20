@@ -42,6 +42,10 @@ final class NetworkMonitor: ObservableObject {
     /// 借正在播放占灵动岛挂后台（LC 里也能用）
     let island = NowPlayingIsland()
     @Published var islandOn: Bool = false
+    /// 画中画悬浮窗：小窗显示网速，可拖动缩放，切别的 App 也能看；
+    /// 占用画中画，跟视频类 App 的画中画冲突
+    let pip = PiPWindow()
+    @Published var pipOn: Bool = false
     var islandMbps: Bool = false
     /// 真装版灵动岛数字大小/透明度，跟设置页滑杆同步
     var liveFontScale: Double = 1.0
@@ -85,6 +89,7 @@ final class NetworkMonitor: ObservableObject {
             return (down: self.downRate, up: self.upRate, fps: self.fpsValue,
                     network: self.networkName, mbps: self.islandMbps)
         }
+        pip.valueProvider = island.valueProvider
         restartTimer()
     }
 
@@ -98,6 +103,17 @@ final class NetworkMonitor: ObservableObject {
             if island.isOn { island.updateNowPlaying() }
         }
         islandOn = island.isOn
+    }
+
+    /// 开/关画中画悬浮窗。开启后小窗显示网速，可拖动缩放，
+    /// 切到别的 App 也能看；占用画中画，跟视频画中画冲突。
+    func togglePiP() {
+        if pip.isOn {
+            pip.stop()
+        } else {
+            pip.start()
+        }
+        pipOn = pip.isOn
     }
 
     func setFPS(_ v: Double) { fpsValue = v }
@@ -187,6 +203,7 @@ final class NetworkMonitor: ObservableObject {
             todayUp: today.wifiUp + today.cellUp, updatedAt: t))
         updateLiveActivity()
         if islandOn != island.isOn { islandOn = island.isOn }
+        if pipOn != pip.isOn { pipOn = pip.isOn }
     }
 
     // MARK: 今日统计持久化

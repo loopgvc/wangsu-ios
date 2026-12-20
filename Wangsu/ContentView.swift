@@ -4,7 +4,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0007"
+    static let display = "v1.0.20261221-0008"
 }
 
 struct ContentView: View {
@@ -40,26 +40,34 @@ struct ContentView: View {
             net.liveDisplayMode = mode
             net.island.upColorHex = upColorHex
             net.island.downColorHex = downColorHex
+            net.pip.fontScale = islandFontScale
+            net.pip.opacity = islandOpacity
+            net.pip.displayMode = mode
+            net.pip.upColorHex = upColorHex
+            net.pip.downColorHex = downColorHex
             net.liveUpColorHex = upColorHex
             net.liveDownColorHex = downColorHex
         }
         .onChange(of: fpsMon.fps) { _, v in net.setFPS(v) }
         .onChange(of: interval) { _, v in net.refreshInterval = v }
         .onChange(of: useMbps) { _, v in net.islandMbps = v }
-        .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork(); net.liveFontScale = v; net.refreshLiveActivity() }
-        .onChange(of: islandOpacity) { _, v in net.island.opacity = v; net.island.refreshArtwork(); net.liveOpacity = v; net.refreshLiveActivity() }
+        .onChange(of: islandFontScale) { _, v in net.island.fontScale = v; net.island.refreshArtwork(); net.liveFontScale = v; net.refreshLiveActivity(); net.pip.fontScale = v; net.pip.refresh() }
+        .onChange(of: islandOpacity) { _, v in net.island.opacity = v; net.island.refreshArtwork(); net.liveOpacity = v; net.refreshLiveActivity(); net.pip.opacity = v; net.pip.refresh() }
         .onChange(of: displayModeRaw) { _, v in
             let mode = SpeedDisplayMode(rawValue: v) ?? .both
             net.island.displayMode = mode; net.island.refreshArtwork()
             net.liveDisplayMode = mode; net.refreshLiveActivity()
+            net.pip.displayMode = mode; net.pip.refresh()
         }
         .onChange(of: upColorHex) { _, v in
             net.island.upColorHex = v; net.island.refreshArtwork()
             net.liveUpColorHex = v; net.refreshLiveActivity()
+            net.pip.upColorHex = v; net.pip.refresh()
         }
         .onChange(of: downColorHex) { _, v in
             net.island.downColorHex = v; net.island.refreshArtwork()
             net.liveDownColorHex = v; net.refreshLiveActivity()
+            net.pip.downColorHex = v; net.pip.refresh()
         }
     }
 
@@ -122,6 +130,18 @@ struct ContentView: View {
                     .buttonStyle(.bordered)
                     Text("真装版灵动岛/锁屏小组件需要真装（SideStore 签名安装）才能用，LiveContainer 里用不了；上面的挂后台版 LC 里就能用。")
                         .font(.caption).foregroundStyle(.secondary)
+                    Button {
+                        net.togglePiP()
+                    } label: {
+                        Label(net.pipOn ? "关闭画中画悬浮窗" : "开启画中画悬浮窗",
+                              systemImage: "pip.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    Text("画中画小窗显示网速数字，可拖动、可缩放，切到别的 App 也能看。占用画中画，跟视频类 App 的画中画冲突，同时只能开一个；看视频画中画时先关掉这个。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let err = net.pip.errorMessage {
+                        Text(err).font(.caption).foregroundStyle(.red)
+                    }
                 }.padding()
             }
             .navigationTitle("实时网速")
@@ -274,6 +294,14 @@ struct ContentView: View {
                     }
                     Text("真装版灵动岛和锁屏/桌面小组件要真装才能用；上面的挂后台版 LC 里就能用。")
                         .font(.caption).foregroundStyle(.secondary)
+                    Toggle("画中画悬浮窗", isOn: Binding(
+                        get: { net.pipOn },
+                        set: { _ in net.togglePiP() }))
+                    Text("画中画小窗显示网速，可拖动缩放，切别的 App 也能看；占用画中画，跟视频画中画冲突。数字大小/透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let err = net.pip.errorMessage {
+                        Text(err).font(.caption).foregroundStyle(.red)
+                    }
                 }
                 Section {
                     HStack {
