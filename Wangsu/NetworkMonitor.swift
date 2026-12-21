@@ -168,6 +168,8 @@ final class NetworkMonitor: ObservableObject {
     func toggleIsland() {
         if island.isOn {
             island.stop()
+            // 封面岛关了恢复混音，悬浮窗保活不再抢抖音
+            pip.applyMixWithOthersSetting()
             wantIsland = false
             if isLiveContainer { UserDefaults.standard.set(true, forKey: "wangsu.lcIslandOff") }
         } else {
