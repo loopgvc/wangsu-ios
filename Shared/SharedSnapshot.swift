@@ -1,5 +1,6 @@
 
 import Foundation
+import Darwin
 import SwiftUI
 struct SharedSnapshot: Codable {
     var downBytesPerSec: Double = 0

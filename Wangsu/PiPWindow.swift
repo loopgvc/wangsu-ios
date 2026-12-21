@@ -49,7 +49,7 @@ final class PiPWindow: NSObject, ObservableObject {
     private var player: AVQueuePlayer?
     private var playerLayer: AVPlayerLayer?
     private var sampleLayer: AVSampleBufferDisplayLayer?
-    nonisolated(unsafe) private var timebase: CMTimebase?
+    private nonisolated(unsafe) var timebase: CMTimebase?
     private var fedFrameCount = 0
     private var controller: AVPictureInPictureController?
     private var hostView: UIView?
@@ -426,7 +426,7 @@ final class PiPWindow: NSObject, ObservableObject {
         repositionHostView()
         window.bringSubviewToFront(v)
         var tb: CMTimebase?
-        CMTimebaseCreateWithSourceClock(allocator: nil,
+        CMTimebaseCreateWithSourceClock(nil,
                                         sourceClock: CMClockGetHostTimeClock(),
                                         timebaseOut: &tb)
         if let tb {
@@ -467,10 +467,11 @@ final class PiPWindow: NSObject, ObservableObject {
             return
         }
         // 立刻显示这一帧，不等时间戳对齐（等对齐正是黑屏/冻帧的常见原因）
-        if let attachments = CMSampleBufferGetSampleAttachmentsArray(
-                sample, createIfNecessary: true) as? [NSMutableDictionary],
-           let first = attachments.first {
-            first[kCMSampleAttachmentKey_DisplayImmediately as String] = true
+        if let arr = CMSampleBufferGetSampleAttachmentsArray(
+                sample, createIfNecessary: true), CFArrayGetCount(arr) > 0 {
+            let dict = unsafeBitCast(CFArrayGetValueAtIndex(arr, 0),
+                                     to: NSMutableDictionary.self)
+            dict[kCMSampleAttachmentKey_DisplayImmediately as String] = NSNumber(value: true)
         }
         layer.enqueue(sample)
         fedFrameCount += 1
