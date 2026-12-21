@@ -26,6 +26,12 @@ import CoreVideo
 final class PiPWindow: NSObject, ObservableObject {
     @Published private(set) var isOn = false
     @Published private(set) var errorMessage: String?
+    /// 界面诊断行：LC 黑屏时截图一眼看出喂帧到哪一步
+    @Published private(set) var diagMessage: String?
+    /// LC guest 里写 mp4 片段+AVQueuePlayer 那条路实测黑屏（只有控件没数字），
+    /// LC 改走 AVSampleBufferDisplayLayer 直接喂帧（Blink 等成熟项目同路线，
+    /// 不经文件和硬件编码）；真装版保持原片段路线不动。
+    var isLiveContainer: Bool { RuntimeEnvironment.isLiveContainerGuest }
 
     var fontScale: Double = 1.25
     var opacity: Double = 1.0
@@ -42,6 +48,9 @@ final class PiPWindow: NSObject, ObservableObject {
 
     private var player: AVQueuePlayer?
     private var playerLayer: AVPlayerLayer?
+    private var sampleLayer: AVSampleBufferDisplayLayer?
+    nonisolated(unsafe) private var timebase: CMTimebase?
+    private var fedFrameCount = 0
     private var controller: AVPictureInPictureController?
     private var hostView: UIView?
     private var timer: Timer?
@@ -133,7 +142,7 @@ final class PiPWindow: NSObject, ObservableObject {
         restoringToApp = false
         isOn = true
         observeLifecycle()
-        Task { await startAsync() }
+        if isLiveContainer { startSampleBuffer() } else { Task { await startAsync() } }
     }
 
     private func startAsync() async {
@@ -188,10 +197,11 @@ final class PiPWindow: NSObject, ObservableObject {
     /// 就绪了才启动画中画；没就绪等 KVO/定时器重试，不硬调。
     /// 图层没 readyForDisplay 时启动，小窗出来也是黑的，一并等。
     private func tryStartPiP() {
+        let layerReady = sampleLayer != nil ? fedFrameCount > 0
+                                            : playerLayer?.isReadyForDisplay == true
         guard isOn, wantsPiPNow, !suppressRestart,
               let c = controller, !c.isPictureInPictureActive,
-              c.isPictureInPicturePossible,
-              playerLayer?.isReadyForDisplay == true else { return }
+              c.isPictureInPicturePossible, layerReady else { return }
         if player?.rate == 0 { player?.play() }
         c.startPictureInPicture()
     }
@@ -217,6 +227,11 @@ final class PiPWindow: NSObject, ObservableObject {
         player = nil
         playerLayer?.removeFromSuperlayer()
         playerLayer = nil
+        sampleLayer?.flush()
+        sampleLayer?.removeFromSuperlayer()
+        sampleLayer = nil
+        timebase = nil
+        fedFrameCount = 0
         hostView?.removeFromSuperview()
         hostView = nil
         controller = nil
@@ -320,7 +335,7 @@ final class PiPWindow: NSObject, ObservableObject {
     }
 
     /// 设置改了：下一段（2 秒内）自动按新设置生成；尺寸改动走 restartIfOn。
-    func refresh() { repositionHostView() }
+    func refresh() { repositionHostView(); if isLiveContainer { enqueueSampleFrame() } }
     func applyMixWithOthersSetting() {
         guard isOn else { return }
         WangsuAudioSession.activate(mixWithOthers: mixWithOthers)
@@ -375,6 +390,7 @@ final class PiPWindow: NSObject, ObservableObject {
         let h = max(w * CGFloat(effectiveHeightRatio), CGFloat(Self.minWindowHeight))
         v.frame = CGRect(x: 12, y: window.bounds.height - h - 100, width: w, height: h)
         playerLayer?.frame = v.bounds
+        sampleLayer?.frame = v.bounds
     }
 
     private func startTimer() {
@@ -385,6 +401,80 @@ final class PiPWindow: NSObject, ObservableObject {
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+    }
+
+    // MARK: LC 直喂帧路线（AVSampleBufferDisplayLayer）
+    private func startSampleBuffer() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap({ $0.windows }).first(where: { $0.isKeyWindow })
+                ?? scenes.first?.windows.first else {
+            errorMessage = "悬浮窗开启失败：找不到窗口"
+            teardown(); return
+        }
+        let v = UIView()
+        v.backgroundColor = .black
+        v.layer.cornerRadius = 8
+        v.clipsToBounds = true
+        v.isUserInteractionEnabled = false
+        let layer = AVSampleBufferDisplayLayer()
+        layer.videoGravity = .resizeAspect
+        layer.backgroundColor = UIColor.black.cgColor
+        v.layer.addSublayer(layer)
+        window.addSubview(v)
+        hostView = v
+        sampleLayer = layer
+        repositionHostView()
+        window.bringSubviewToFront(v)
+        var tb: CMTimebase?
+        CMTimebaseCreateWithSourceClock(allocator: nil,
+                                        sourceClock: CMClockGetHostTimeClock(),
+                                        timebaseOut: &tb)
+        if let tb {
+            CMTimebaseSetTime(tb, time: .zero)
+            CMTimebaseSetRate(tb, rate: 1)
+            layer.controlTimebase = tb
+            timebase = tb
+        }
+        let source = AVPictureInPictureController.ContentSource(
+            sampleBufferDisplayLayer: layer, playbackDelegate: self)
+        guard let c = AVPictureInPictureController(contentSource: source) else {
+            errorMessage = "悬浮窗开启失败：系统不支持画中画"
+            teardown(); return
+        }
+        c.delegate = self
+        c.canStartPictureInPictureAutomaticallyFromInline = true
+        c.requiresLinearPlayback = true
+        controller = c
+        possibleObservation = c.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.tryStartPiP() }
+        }
+        enqueueSampleFrame()
+        startTimer()
+        tryStartPiP()
+    }
+
+    private func enqueueSampleFrame() {
+        guard isOn, let layer = sampleLayer else { return }
+        if layer.status == .failed { layer.flush() }
+        let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
+        let hidden = DeviceOrientationMonitor.shared.refresh()
+        let image = renderImage(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden)
+        let pts = timebase.map { CMTimebaseGetTime($0) } ?? .zero
+        guard let buffer = makePixelBuffer(image: image, width: frameWidth, height: frameHeight),
+              let sample = makeSampleBuffer(pixelBuffer: buffer, pts: pts,
+                                            duration: CMTime(value: 1, timescale: 2)) else {
+            diagMessage = "LC 悬浮：帧生成失败"
+            return
+        }
+        // 立刻显示这一帧，不等时间戳对齐（等对齐正是黑屏/冻帧的常见原因）
+        if let attachments = CMSampleBufferGetSampleAttachmentsArray(
+                sample, createIfNecessary: true) as? [NSMutableDictionary],
+           let first = attachments.first {
+            first[kCMSampleAttachmentKey_DisplayImmediately as String] = true
+        }
+        layer.enqueue(sample)
+        fedFrameCount += 1
+        diagMessage = "LC 悬浮：已喂 \(fedFrameCount) 帧 · 图层状态 \(layer.status.rawValue)"
     }
 
     /// 预加载片段再入队：能播、时长正常才用，坏片段直接丢
@@ -406,6 +496,13 @@ final class PiPWindow: NSObject, ObservableObject {
     }
 
     private func enqueueNextSegment() async {
+        if isLiveContainer {
+            guard isOn else { return }
+            tryStartPiP()
+            repositionHostView()
+            enqueueSampleFrame()
+            return
+        }
         guard isOn, let player else { return }
         // 每拍重试启动画中画（就绪晚/切后台时没顶起来都能补上）
         tryStartPiP()
@@ -697,5 +794,31 @@ extension PiPWindow: AVPictureInPictureControllerDelegate {
                 if self.player?.rate == 0 { self.player?.play() }
             }
         }
+    }
+}
+
+
+extension PiPWindow: AVPictureInPictureSampleBufferPlaybackDelegate {
+    nonisolated func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
+        if let tb = timebase { CMTimebaseSetRate(tb, rate: playing ? 1 : 0) }
+    }
+    nonisolated func pictureInPictureControllerTimeRangeForPlayback(
+        _ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+        CMTimeRange(start: .zero, duration: .positiveInfinity)
+    }
+    nonisolated func pictureInPictureControllerIsPlaybackPaused(
+        _ pictureInPictureController: AVPictureInPictureController) -> Bool {
+        if let tb = timebase { return CMTimebaseGetRate(tb) == 0 }
+        return false
+    }
+    nonisolated func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
+    nonisolated func pictureInPictureController(
+        _ pictureInPictureController: AVPictureInPictureController,
+        skipByInterval skipInterval: CMTime,
+        completion completionHandler: @escaping () -> Void) {
+        completionHandler()
     }
 }

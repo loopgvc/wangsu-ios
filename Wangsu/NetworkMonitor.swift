@@ -46,6 +46,8 @@ final class NetworkMonitor: ObservableObject {
     /// LC guest 标记 + 网卡诊断（界面显示，空白时一眼看出卡在哪）
     let isLiveContainer = RuntimeEnvironment.isLiveContainerGuest
     @Published var counterDiag: String = "网卡计数：检测中"
+    @Published var pipDiag: String = ""
+    @Published var islandDiag: String = ""
     /// 借正在播放占灵动岛挂后台（LC 里也能用）
     let island = NowPlayingIsland()
     @Published var islandOn: Bool = false
@@ -352,6 +354,8 @@ final class NetworkMonitor: ObservableObject {
         if pip.isOn { pip.poke() }
         if islandOn != island.isOn { islandOn = island.isOn }
         if pipOn != pip.isOn { pipOn = pip.isOn }
+        pipDiag = pip.diagMessage ?? ""
+        islandDiag = island.diagMessage ?? ""
     }
 
     // MARK: 今日统计持久化

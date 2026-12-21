@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1426"
+    static let display = "v1.0.20261221-1443"
 }
 
 struct ContentView: View {
@@ -728,6 +728,9 @@ struct ContentView: View {
                     if let err = net.island.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
                     }
+                    if !net.islandDiag.isEmpty {
+                        Text(net.islandDiag).font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker("显示模式", selection: $displayModeRaw) {
                         Text("上传+下载").tag(SpeedDisplayMode.both.rawValue)
                         Text("只看上传").tag(SpeedDisplayMode.upOnly.rawValue)
@@ -782,6 +785,9 @@ struct ContentView: View {
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.pip.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
+                    }
+                    if !net.pipDiag.isEmpty {
+                        Text(net.pipDiag).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Section {

@@ -9,15 +9,36 @@ struct SharedSnapshot: Codable {
     var todayUp: Double = 0
     var updatedAt: Date = Date()
 }
-/// 运行环境：LC guest 里 Bundle.main 是宿主 LiveContainer 的，
-/// bundle ID 不是 com.ksi.wangsu 开头。真装版（含小组件扩展）才是。
-/// LC 里实时活动/小组件/App Group 都没注册，碰了轻则报错重则杀进程，
-/// 必须先判环境再决定开什么。
+/// 运行环境：LC guest 里 Bundle.main 被换成客 App 自己的，
+/// bundle ID 照样是 com.ksi.wangsu，只看 bundle ID 判不出来
+/// （v1426 就是这么判错的：LC 里当真装版，封面岛自动开没执行、
+/// 还去碰没注册的实时活动/App Group）。可靠信号是路径：
+/// 真装版在 /var/containers/Bundle/Application/<UUID>/Wangsu.app，
+/// LC guest 的 .app 在宿主数据容器里（.../Documents/Applications/…
+/// 或路径带 LiveContainer），home 也被重定向到宿主容器内。
+/// LC 里实时活动/小组件/App Group 都没注册，必须先判环境再决定开什么。
 enum RuntimeEnvironment {
     static var isLiveContainerGuest: Bool {
+        // LC 宿主启动客 App 时注入 LC_HOME_PATH（GitHub 上 GTGo 的现成判断），
+        // 这是最可靠的信号，先查它
+        if getenv("LC_HOME_PATH") != nil { return true }
         let bid = Bundle.main.bundleIdentifier ?? ""
-        if bid.hasPrefix("com.ksi.wangsu") { return false }
-        return true
+        if !bid.hasPrefix("com.ksi.wangsu") { return true }
+        let bundlePath = Bundle.main.bundlePath
+        let home = NSHomeDirectory()
+        let markers = ["LiveContainer", "/Documents/Applications/",
+                       "/Documents/Containers/", "/SharedDocuments/"]
+        if markers.contains(where: { bundlePath.contains($0) || home.contains($0) }) {
+            return true
+        }
+        // 真装版 bundle 一定在系统 Bundle 容器里；不在就是被宿主加载的客 App
+        if !bundlePath.contains("/Bundle/Application/") { return true }
+        return false
+    }
+    /// 界面诊断用：一眼看出判成了哪版、依据的路径长什么样
+    static var diag: String {
+        let kind = isLiveContainerGuest ? "LC 版" : "真装版"
+        return "\(kind) · \(Bundle.main.bundlePath)"
     }
 }
 enum SharedStore {

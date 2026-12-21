@@ -101,6 +101,8 @@ final class DeviceOrientationMonitor {
 final class NowPlayingIsland: ObservableObject {
     @Published private(set) var isOn = false
     @Published private(set) var errorMessage: String?
+    /// 界面诊断行：封面岛没出现时截图看写入到哪一步
+    @Published private(set) var diagMessage: String?
 
     /// 由 NetworkMonitor 提供最新数值，岛内 1 秒定时器拉取
     /// 数字大小倍率 / 透明度，设置页滑杆调整并持久化
@@ -237,6 +239,10 @@ final class NowPlayingIsland: ObservableObject {
         if displayMode.showUp { let t = compact(v.up, mbps: v.mbps); if !t.isEmpty { titleParts.append(t) } }
         if displayMode.showDown { let t = compact(v.down, mbps: v.mbps); if !t.isEmpty { titleParts.append(t) } }
         var title = hidden ? "" : titleParts.joined(separator: " ")
+        // 两侧都小于 1K 时标题为空，系统会把正在播放整个藏掉，
+        // 封面岛看起来就是没出现。留一个小圆点占位（不显示数字，
+        // 不违反小于 1K 隐藏），岛先占住，有流量立刻换数字。
+        if title.isEmpty && !hidden { title = "•" }
         // 后台时本软件界面不刷新，FPS 是旧值，不显示免得误导
         if !hidden, UIApplication.shared.applicationState == .active, v.fps > 0 {
             title += " FPS\(Int(v.fps.rounded()))"
@@ -293,6 +299,7 @@ final class NowPlayingIsland: ObservableObject {
         }
         lastTitle = title
         lastNetwork = v.network
+        diagMessage = "封面岛：已写入正在播放 · 标题 \(title.isEmpty ? "（空）" : title) · 引擎\(engine.isRunning ? "运行中" : "未运行")"
         info[MPMediaItemPropertyArtwork] = cachedArtwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = .playing
@@ -331,6 +338,7 @@ final class NowPlayingIsland: ObservableObject {
             var parts: [(String, UIColor)] = []
             if mode.showUp && !u.isEmpty { parts.append((u, upColor)) }
             if mode.showDown && !d.isEmpty { parts.append((d, downColor)) }
+            if parts.isEmpty { parts.append(("•", UIColor.gray)) }
             if !parts.isEmpty {
                 var fontSize: CGFloat = 84 * scale
                 var line = NSAttributedString()
