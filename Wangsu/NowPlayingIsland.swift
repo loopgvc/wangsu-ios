@@ -12,9 +12,14 @@ enum WangsuAudioSession {
     static var savedMixWithOthers: Bool {
         UserDefaults.standard.object(forKey: mixWithOthersKey) as? Bool ?? true
     }
+    /// 封面岛开着时必须非混音：系统只认非混音会话为「正在播放」，
+    /// 带 .mixWithOthers 写了 NowPlaying 也不会上灵动岛（WWDC22 规则，
+    /// 这正是封面岛一直没数字的根源）。悬浮窗单独开时才混音不抢抖音。
+    static var nowPlayingActive = false
     static func configure(mixWithOthers: Bool) throws {
         let session = AVAudioSession.sharedInstance()
-        let options: AVAudioSession.CategoryOptions = mixWithOthers ? [.mixWithOthers] : []
+        let effectiveMix = mixWithOthers && !nowPlayingActive
+        let options: AVAudioSession.CategoryOptions = effectiveMix ? [.mixWithOthers] : []
         try session.setCategory(.playback, mode: .default, options: options)
         try session.setActive(true)
     }
@@ -141,12 +146,14 @@ final class NowPlayingIsland: ObservableObject {
 
     func start() {
         guard !isOn else { return }
+        WangsuAudioSession.nowPlayingActive = true
         do {
-            // .playback 才能后台保活并显示在灵动岛/锁屏正在播放；
-            // 默认带 .mixWithOthers，只混无声音频，不暂停抖音等其他软件
+            // .playback 且非混音才能成为正在播放上灵动岛；
+            // 代价是开启瞬间可能暂停抖音一次，抖音再播会反过来占岛
             try WangsuAudioSession.configure(mixWithOthers: mixWithOthers)
             try startSilentLoop()
         } catch {
+            WangsuAudioSession.nowPlayingActive = false
             errorMessage = "开启失败：\(error.localizedDescription)"
             isOn = false
             return
@@ -167,6 +174,7 @@ final class NowPlayingIsland: ObservableObject {
     func stop() {
         guard isOn else { return }
         isOn = false
+        WangsuAudioSession.nowPlayingActive = false
         timer?.invalidate(); timer = nil
         player.stop()
         engine.stop()
@@ -294,12 +302,16 @@ final class NowPlayingIsland: ObservableObject {
             cachedArtworkDownColor = downColorHex
         }
         // 歌名、网络、封面都没变就不重复提交，免得系统反复刷新/翻转
-        if !artworkChanged && title == lastTitle && v.network == lastNetwork {
+        // LC 里正在播放归宿主进程，宿主/抖音随时可能覆盖；
+        // 每秒重写一遍夺回来，不做未变化跳过
+        if !RuntimeEnvironment.isLiveContainerGuest
+            && !artworkChanged && title == lastTitle && v.network == lastNetwork {
             return
         }
         lastTitle = title
         lastNetwork = v.network
-        diagMessage = "封面岛：已写入正在播放 · 标题 \(title.isEmpty ? "（空）" : title) · 引擎\(engine.isRunning ? "运行中" : "未运行")"
+        let opts = AVAudioSession.sharedInstance().categoryOptions
+        diagMessage = "封面岛：已写入 · 标题 \(title.isEmpty ? "（空）" : title) · 引擎\(engine.isRunning ? "运行中" : "未运行") · \(opts.contains(.mixWithOthers) ? "混音(不上岛!)" : "非混音")"
         info[MPMediaItemPropertyArtwork] = cachedArtwork
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = .playing
