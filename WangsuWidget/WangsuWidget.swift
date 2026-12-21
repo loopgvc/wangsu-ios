@@ -63,25 +63,36 @@ struct WangsuWidget: Widget {
 private func islandSpeed(_ bps: Double) -> String {
     FormatSpeed.compact(bps)
 }
-/// 紧凑态一侧：一行数字如 850K/s、1M/s，无箭头；平平更新不翻转
-private struct CompactSpeedView: View {
-    var bps: Double
-    var color: Color
-    var fontScale: Double
-    var opacity: Double
-    /// text 非空时显示完整整串，绝不拆分
-    var text: String? = nil
+/// 紧凑态最右边：上传上、下载下两行完整整串，右对齐，无箭头；
+/// 平平更新不翻转。摄像头在岛中间没法真居中，用户要求改到最右边。
+private struct CompactTrailingView: View {
+    var state: SpeedActivityAttributes.ContentState
     var body: some View {
-        Text(text ?? islandSpeed(bps))
-            .font(.system(size: 13 * fontScale, weight: .semibold))
-            .foregroundStyle(color.opacity(opacity))
-            .monospacedDigit()
-            .contentTransition(.identity)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .frame(minWidth: 54, alignment: .center)
-            .transaction { $0.animation = nil }
-            .animation(nil, value: bps)
+        let up = laUpText(state)
+        let down = laDownText(state)
+        VStack(alignment: .trailing, spacing: 0) {
+            if !up.isEmpty {
+                Text(up)
+                    .font(.system(size: 11 * state.fontScale, weight: .semibold))
+                    .foregroundStyle(Color(speedHex: state.upColorHex).opacity(state.opacity))
+            }
+            if !down.isEmpty {
+                Text(down)
+                    .font(.system(size: 11 * state.fontScale, weight: .semibold))
+                    .foregroundStyle(Color(speedHex: state.downColorHex).opacity(state.opacity))
+            }
+            if up.isEmpty && down.isEmpty {
+                Text("•")
+                    .font(.system(size: 11 * state.fontScale, weight: .semibold))
+                    .foregroundStyle(.gray)
+            }
+        }
+        .monospacedDigit()
+        .contentTransition(.identity)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .frame(minWidth: 58, alignment: .trailing)
+        .transaction { $0.animation = nil }
     }
 }
 private func laUpText(_ state: SpeedActivityAttributes.ContentState) -> String {
@@ -171,21 +182,14 @@ struct SpeedLiveActivity: Widget {
                         .frame(maxWidth: .infinity, alignment: .center)
                 }
             } compactLeading: {
-                if !laSingleText(context.state).isEmpty {
-                    CompactSpeedView(bps: 0, color: laSingleColor(context.state),
-                                     fontScale: context.state.fontScale, opacity: context.state.opacity,
-                                     text: laSingleText(context.state))
-                } else if !laUpText(context.state).isEmpty {
-                    CompactSpeedView(bps: context.state.upBytesPerSec,
-                                     color: Color(speedHex: context.state.upColorHex),
-                                     fontScale: context.state.fontScale, opacity: context.state.opacity)
-                }
+                // 左边只留小圆点，网速全放最右边
+                Text("•")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.gray)
+                    .frame(width: 12, alignment: .leading)
+                    .transaction { $0.animation = nil }
             } compactTrailing: {
-                if laSingleText(context.state).isEmpty && !laDownText(context.state).isEmpty {
-                    CompactSpeedView(bps: context.state.downBytesPerSec,
-                                     color: Color(speedHex: context.state.downColorHex),
-                                     fontScale: context.state.fontScale, opacity: context.state.opacity)
-                }
+                CompactTrailingView(state: context.state)
             } minimal: {
                 Image(systemName: "speedometer").foregroundStyle(Color(speedHex: context.state.downColorHex))
             }

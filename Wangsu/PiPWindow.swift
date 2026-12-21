@@ -567,9 +567,13 @@ final class PiPWindow: NSObject, ObservableObject {
         let downColorHex = self.downColorHex
         let rendererFormat = UIGraphicsImageRendererFormat()
         rendererFormat.scale = 1
-        rendererFormat.opaque = false
+        // 必须不透明：非不透明渲染写进 H.264 后整窗黑屏（用户实测）。
+        // 背景透明度只靠背景色变暗实现，调低接近纯黑，不能透出底下软件。
+        rendererFormat.opaque = true
         return UIGraphicsImageRenderer(size: size, format: rendererFormat).image { ctx in
-            UIColor(red: 0.02, green: 0.06, blue: 0.10, alpha: backgroundOpacity).setFill()
+            UIColor(red: 0.02 * backgroundOpacity,
+                    green: 0.06 * backgroundOpacity,
+                    blue: 0.10 * backgroundOpacity, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             if hidden { return }
             // 数字永远整组居中（用户要求一直居中）：两侧都有时
@@ -582,6 +586,8 @@ final class PiPWindow: NSObject, ObservableObject {
             var parts: [(String, UIColor)] = []
             if displayMode.showUp && !u.isEmpty { parts.append((u, upColor)) }
             if displayMode.showDown && !d.isEmpty { parts.append((d, downColor)) }
+            // 两侧都小于 1K 时留小圆点占位，别整窗纯黑像黑屏
+            if parts.isEmpty { parts.append(("•", UIColor.gray)) }
             if !parts.isEmpty {
                 var fontSize: CGFloat = 62 * min(fontScale, 1.15) * (size.height / 200)
                 var line = NSAttributedString()
