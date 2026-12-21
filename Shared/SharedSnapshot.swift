@@ -9,6 +9,17 @@ struct SharedSnapshot: Codable {
     var todayUp: Double = 0
     var updatedAt: Date = Date()
 }
+/// 运行环境：LC guest 里 Bundle.main 是宿主 LiveContainer 的，
+/// bundle ID 不是 com.ksi.wangsu 开头。真装版（含小组件扩展）才是。
+/// LC 里实时活动/小组件/App Group 都没注册，碰了轻则报错重则杀进程，
+/// 必须先判环境再决定开什么。
+enum RuntimeEnvironment {
+    static var isLiveContainerGuest: Bool {
+        let bid = Bundle.main.bundleIdentifier ?? ""
+        if bid.hasPrefix("com.ksi.wangsu") { return false }
+        return true
+    }
+}
 enum SharedStore {
     /// entitlements 里声明的原始组名。SideStore 免费账号重签名会把实际
     /// App Group 改成 group.com.ksi.wangsu.<TEAMID> 并写进 Info.plist 的
@@ -45,6 +56,9 @@ enum SharedStore {
             .compactMap { UserDefaults(suiteName: $0) }
     }
     static func save(_ s: SharedSnapshot) {
+        // LC guest 没有自己的 App Group 授权，每秒探 containerURL
+        // 可能被沙盒拒绝甚至杀进程，直接跳过（小组件本来就读不到）
+        if RuntimeEnvironment.isLiveContainerGuest { return }
         guard let data = try? JSONEncoder().encode(s) else { return }
         for d in authorizedDefaults { d.set(data, forKey: key) }
     }
@@ -110,6 +124,12 @@ enum FormatSpeed {
             return v >= 100 ? String(format: "%.0fMbps", v) : trim(v) + "Mbps"
         }
         return compact(bytesPerSec)
+    }
+    /// 主界面专用：小于 1K 也显示 0K/s，主界面不能空白
+    /// （岛/悬浮/小组件仍用 compact/speed 的小于 1K 隐藏规则）
+    static func speedAlways(_ bytesPerSec: Double, mbps: Bool) -> String {
+        let t = speed(bytesPerSec, mbps: mbps)
+        return t.isEmpty ? (mbps ? "0Mbps" : "0K/s") : t
     }
     static func bytes(_ b: Double) -> String {
         if b < 1024 { return String(format: "%.0f B", b) }

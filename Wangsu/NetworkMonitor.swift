@@ -43,6 +43,9 @@ final class NetworkMonitor: ObservableObject {
     @Published var liveActivityError: String?
     /// 数据中心诊断行：活动状态/上次更新/频繁更新开关，岛不显示时截图看这里
     @Published var liveActivityDiag: String = "灵动岛状态：未开启"
+    /// LC guest 标记 + 网卡诊断（界面显示，空白时一眼看出卡在哪）
+    let isLiveContainer = RuntimeEnvironment.isLiveContainerGuest
+    @Published var counterDiag: String = "网卡计数：检测中"
     /// 借正在播放占灵动岛挂后台（LC 里也能用）
     let island = NowPlayingIsland()
     @Published var islandOn: Bool = false
@@ -164,8 +167,10 @@ final class NetworkMonitor: ObservableObject {
         if island.isOn {
             island.stop()
             wantIsland = false
+            if isLiveContainer { UserDefaults.standard.set(true, forKey: "wangsu.lcIslandOff") }
         } else {
             wantIsland = true
+            if isLiveContainer { UserDefaults.standard.set(false, forKey: "wangsu.lcIslandOff") }
             island.start()
             if island.isOn { island.updateNowPlaying() }
         }
@@ -199,17 +204,34 @@ final class NetworkMonitor: ObservableObject {
     /// 一键开启：只开真装灵动岛（不抢正在播放）；正在播放岛若开着
     /// 顺手关掉，悬浮窗保持用户自己的选择（可选，单独按钮开关）。
     func startAll() {
+        if isLiveContainer {
+            if !island.isOn { toggleIsland() }
+            return
+        }
         wantLiveActivity = true
         if island.isOn { toggleIsland() }
         wantIsland = false
         startLiveActivityIfWanted()
         ensureBackgroundKeepalive()
     }
-    var allOn: Bool { liveActivityOn }
+    var allOn: Bool { isLiveContainer ? islandOn : liveActivityOn }
     /// 打开软件自动开启（每进程一次），按用户上次想要的状态。
     func autoStartIfNeeded() {
         guard !didAutoStart else { return }
         didAutoStart = true
+        if isLiveContainer {
+            // LC 里真装岛/小组件用不了，自动开封面岛（正在播放）挂后台，
+            // 用户手动关过就不再自动开；悬浮窗按上次选择
+            liveActivityDiag = "LC 版：真装版灵动岛/小组件要真装才能用，这里用封面岛"
+            if wantPiP { startPiPIfWanted() }
+            if !UserDefaults.standard.bool(forKey: "wangsu.lcIslandOff") {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                    if !self.island.isOn { self.toggleIsland() }
+                }
+            }
+            return
+        }
         adoptExistingLiveActivity()
         if wantLiveActivity { startLiveActivityIfWanted() }
         ensureBackgroundKeepalive()
@@ -310,15 +332,19 @@ final class NetworkMonitor: ObservableObject {
         if historyUp.count > 120 { historyUp.removeFirst(historyUp.count - 120) }
         lastCounters = now; lastTime = t
         saveLastCounters(now)
-        SharedStore.save(SharedSnapshot(downBytesPerSec: downRate, upBytesPerSec: upRate,
+        let cats = Set(now.keys.map { Self.category(of: $0) })
+        counterDiag = now.isEmpty
+            ? "网卡计数：读不到网卡（LC 里若一直这样，截图发我）"
+            : "网卡计数：正常（\(now.count) 个接口，含 \(cats.sorted().joined(separator: "/"))）· \(isLiveContainer ? "LC 版" : "真装版")"
+        if !isLiveContainer { SharedStore.save(SharedSnapshot(downBytesPerSec: downRate, upBytesPerSec: upRate,
             networkName: networkName,
             todayDown: today.wifiDown + today.cellDown,
-            todayUp: today.wifiUp + today.cellUp, updatedAt: t))
+            todayUp: today.wifiUp + today.cellUp, updatedAt: t)) }
         tickCount += 1
-        if tickCount % 5 == 0 {
+        if !isLiveContainer, tickCount % 5 == 0 {
             WidgetCenter.shared.reloadTimelines(ofKind: "WangsuWidget")
         }
-        updateLiveActivity()
+        if !isLiveContainer { updateLiveActivity() }
         ensureBackgroundKeepalive()
         // 单一主循环驱动三处刷新：后台各自定时器被拖慢/停掉时，
         // 只要主循环还活着（无声音频保活），岛/悬浮数字就继续更新
@@ -403,6 +429,11 @@ final class NetworkMonitor: ObservableObject {
         if !liveActivityOn { toggleLiveActivity() }
     }
     func toggleLiveActivity() {
+        if isLiveContainer {
+            liveActivityError = "LC 版用不了真装版灵动岛（要真装占名额），已改用封面岛"
+            if !island.isOn { toggleIsland() }
+            return
+        }
         #if canImport(ActivityKit)
         if liveActivityOn {
             let a = activity; activity = nil; liveActivityOn = false
@@ -538,7 +569,7 @@ final class NetworkMonitor: ObservableObject {
     /// 正在播放岛和悬浮窗都没开（它俩自带保活）时，循环无声音频
     /// 保活：混音模式、不写正在播放信息，不抢抖音/听歌的播放位置。
     func ensureBackgroundKeepalive() {
-        let needed = liveActivityOn && wantLiveActivity && !island.isOn && !pip.isOn
+        let needed = !isLiveContainer && liveActivityOn && wantLiveActivity && !island.isOn && !pip.isOn
         if needed {
             if keepaliveOn, keepaliveEngine.isRunning, keepaliveNode.isPlaying { return }
             WangsuAudioSession.activate(mixWithOthers: true)

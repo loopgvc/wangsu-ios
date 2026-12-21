@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1422"
+    static let display = "v1.0.20261221-1426"
 }
 
 struct ContentView: View {
@@ -240,31 +240,35 @@ struct ContentView: View {
 
     private var realtimeNetworkCard: some View {
         card("实时网络", icon: "chart.bar.fill") {
+            if net.isLiveContainer {
+                Text("LC 版：主界面、封面岛、悬浮窗能用；真装版灵动岛和小组件要真装（占名额）才能用。打开自动开封面岛挂后台。")
+                    .font(.caption).foregroundStyle(.yellow)
+            }
             BarChart(down: net.historyDown, up: net.historyUp)
                 .frame(height: 120)
             // 左上传右下载（全软件统一）；小于 1K/s 数字隐藏不显示 --
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("上传").font(.caption).foregroundStyle(.secondary)
-                    Text(FormatSpeed.speed(net.upRate, mbps: useMbps))
+                    Text(FormatSpeed.speedAlways(net.upRate, mbps: useMbps))
                         .font(.title3.bold()).foregroundStyle(.orange).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.6)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("下载").font(.caption).foregroundStyle(.secondary)
-                    Text(FormatSpeed.speed(net.downRate, mbps: useMbps))
+                    Text(FormatSpeed.speedAlways(net.downRate, mbps: useMbps))
                         .font(.title3.bold()).foregroundStyle(.cyan).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.6)
                 }
             }
             kv("总使用量（今日）",
                FormatSpeed.bytes(net.today.wifiDown + net.today.wifiUp + net.today.cellDown + net.today.cellUp))
-            kv("峰值", "上传 \(FormatSpeed.speed(net.peakUp, mbps: useMbps))  下载 \(FormatSpeed.speed(net.peakDown, mbps: useMbps))")
+            kv("峰值", "上传 \(FormatSpeed.speedAlways(net.peakUp, mbps: useMbps))  下载 \(FormatSpeed.speedAlways(net.peakDown, mbps: useMbps))")
             Button {
                 net.startAll()
             } label: {
-                Label(net.allOn ? "真装版灵动岛已开启" : "一键开启真装版灵动岛",
+                Label(net.isLiveContainer ? (net.allOn ? "封面岛已开启" : "一键开启封面岛") : (net.allOn ? "真装版灵动岛已开启" : "一键开启真装版灵动岛"),
                       systemImage: "capsule.fill").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent)
             HStack(spacing: 12) {
@@ -284,12 +288,13 @@ struct ContentView: View {
             Button {
                 net.toggleLiveActivity()
             } label: {
-                Label(net.liveActivityOn ? "关闭真装版灵动岛" : "真装版灵动岛（Live Activity）",
+                Label(net.isLiveContainer ? "真装版灵动岛（LC 用不了，点开封面岛）" : (net.liveActivityOn ? "关闭真装版灵动岛" : "真装版灵动岛（Live Activity）"),
                       systemImage: "capsule").frame(maxWidth: .infinity)
             }.buttonStyle(.bordered)
             Text("默认只开真装版灵动岛，不抢正在播放；正在播放岛和悬浮窗可选，手动开哪个下次就自动开哪个。灵动岛网速在最右边如 850K/s、1M/s，无箭头，小于 1K/s 直接隐藏。")
                 .font(.caption2).foregroundStyle(.secondary)
             Text(net.liveActivityDiag).font(.caption2).foregroundStyle(.secondary)
+            Text(net.counterDiag).font(.caption2).foregroundStyle(.secondary)
             if let err = net.liveActivityError {
                 Text(err).font(.caption).foregroundStyle(.red)
             }
@@ -313,8 +318,8 @@ struct ContentView: View {
         HStack {
             Text(name)
             Spacer()
-            Text(FormatSpeed.speed(u, mbps: useMbps)).foregroundStyle(.orange).monospacedDigit()
-            Text(FormatSpeed.speed(d, mbps: useMbps)).foregroundStyle(.cyan).monospacedDigit()
+            Text(FormatSpeed.speedAlways(u, mbps: useMbps)).foregroundStyle(.orange).monospacedDigit()
+            Text(FormatSpeed.speedAlways(d, mbps: useMbps)).foregroundStyle(.cyan).monospacedDigit()
         }.font(.subheadline)
     }
 
@@ -505,8 +510,8 @@ struct ContentView: View {
                     Image(systemName: "arrow.clockwise")
                 }
             }.font(.subheadline)
-            kv("上传", FormatSpeed.speed(net.upRate, mbps: useMbps))
-            kv("下载", FormatSpeed.speed(net.downRate, mbps: useMbps))
+            kv("上传", FormatSpeed.speedAlways(net.upRate, mbps: useMbps))
+            kv("下载", FormatSpeed.speedAlways(net.downRate, mbps: useMbps))
         }
     }
 
@@ -545,8 +550,8 @@ struct ContentView: View {
                     }
                     card("实时网速", icon: "chart.bar.fill") {
                         BarChart(down: net.historyDown, up: net.historyUp).frame(height: 110)
-                        kv("上传", FormatSpeed.speed(net.upRate, mbps: useMbps))
-                        kv("下载", FormatSpeed.speed(net.downRate, mbps: useMbps))
+                        kv("上传", FormatSpeed.speedAlways(net.upRate, mbps: useMbps))
+                        kv("下载", FormatSpeed.speedAlways(net.downRate, mbps: useMbps))
                         kv("当前网络", net.networkName)
                     }
                 }.padding()
@@ -563,13 +568,13 @@ struct ContentView: View {
         Task {
             let (down, downNote) = await Self.measureDownload()
             await MainActor.run {
-                testDownText = down.map { FormatSpeed.speed($0, mbps: useMbps) } ?? "失败"
+                testDownText = down.map { FormatSpeed.speedAlways($0, mbps: useMbps) } ?? "失败"
                 testNote = down == nil ? "下载测速失败：\(downNote)" : "下载源 \(downNote)，正在测上传…"
                 testUpText = "测中…"
             }
             let (up, upNote) = await Self.measureUpload()
             await MainActor.run {
-                testUpText = up.map { FormatSpeed.speed($0, mbps: useMbps) } ?? "失败"
+                testUpText = up.map { FormatSpeed.speedAlways($0, mbps: useMbps) } ?? "失败"
                 testNote = up == nil
                     ? "上传测速失败：\(upNote)（下载结果可用）"
                     : "测速完成，下载源 \(downNote)，上传源 \(upNote)。"
@@ -687,7 +692,7 @@ struct ContentView: View {
                 Section("本次运行") {
                     statRow("上传", net.sessionUp)
                     statRow("下载", net.sessionDown)
-                    Text("峰值 上传 \(FormatSpeed.speed(net.peakUp, mbps: useMbps))  下载 \(FormatSpeed.speed(net.peakDown, mbps: useMbps))")
+                    Text("峰值 上传 \(FormatSpeed.speedAlways(net.peakUp, mbps: useMbps))  下载 \(FormatSpeed.speedAlways(net.peakDown, mbps: useMbps))")
                 }
                 Section {
                     Text("今日统计按网卡计数累计，软件关闭期间的流量会在下次打开时补上（手机重启后计数清零，那段补不回来）。")
