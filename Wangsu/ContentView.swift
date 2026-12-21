@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1529"
+    static let display = "v1.0.20261221-1534"
 }
 
 struct ContentView: View {
@@ -241,7 +241,7 @@ struct ContentView: View {
     private var realtimeNetworkCard: some View {
         card("实时网络", icon: "chart.bar.fill") {
             if net.isLiveContainer {
-                Text("LC 版：主界面、封面岛、悬浮窗能用；真装版灵动岛和小组件要真装（占名额）才能用。打开自动开封面岛挂后台。")
+                Text("LC 版：封面岛 + 悬浮窗，打开自动开封面岛挂后台。")
                     .font(.caption).foregroundStyle(.yellow)
             }
             BarChart(down: net.historyDown, up: net.historyUp)
@@ -285,19 +285,15 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.bordered)
             }
-            Button {
-                net.toggleLiveActivity()
-            } label: {
-                Label(net.isLiveContainer ? "真装版灵动岛（LC 用不了，点开封面岛）" : (net.liveActivityOn ? "关闭真装版灵动岛" : "真装版灵动岛（Live Activity）"),
-                      systemImage: "capsule").frame(maxWidth: .infinity)
-            }.buttonStyle(.bordered)
-            Text("默认只开真装版灵动岛，不抢正在播放；正在播放岛和悬浮窗可选，手动开哪个下次就自动开哪个。灵动岛网速在最右边如 850K/s、1M/s，无箭头，小于 1K/s 直接隐藏。")
-                .font(.caption2).foregroundStyle(.secondary)
-            Text(net.liveActivityDiag).font(.caption2).foregroundStyle(.secondary)
-            Text(net.counterDiag).font(.caption2).foregroundStyle(.secondary)
-            if let err = net.liveActivityError {
-                Text(err).font(.caption).foregroundStyle(.red)
+            if !net.isLiveContainer {
+                Text("默认只开真装版灵动岛，不抢正在播放；正在播放岛和悬浮窗可选，手动开哪个下次就自动开哪个。灵动岛网速在最右边如 850K/s、1M/s，无箭头，小于 1K/s 直接隐藏。真装版入口在设置里。")
+                    .font(.caption2).foregroundStyle(.secondary)
+                Text(net.liveActivityDiag).font(.caption2).foregroundStyle(.secondary)
+                if let err = net.liveActivityError {
+                    Text(err).font(.caption).foregroundStyle(.red)
+                }
             }
+            Text(net.counterDiag).font(.caption2).foregroundStyle(.secondary)
             if let err = net.island.errorMessage {
                 Text(err).font(.caption).foregroundStyle(.red)
             }
@@ -750,13 +746,15 @@ struct ContentView: View {
                     ColorPicker("下载颜色", selection: colorBinding($downColorHex), supportsOpacity: false)
                     Text("灵动岛只显示数字，不显示上下箭头；左边上传、右边下载，颜色可分别改，两版都生效。")
                         .font(.caption).foregroundStyle(.secondary)
-                    Button(net.liveActivityOn ? "关闭真装版灵动岛" : "开启真装版灵动岛（Live Activity）") {
-                        net.toggleLiveActivity()
-                    }
-                    Text("默认只开真装版灵动岛，不抢正在播放；上面的正在播放岛可选。真装版灵动岛和锁屏/桌面小组件要真装才能用；上面的挂后台版 LC 里就能用。打开软件自动开启，手动关掉的下次不自动开。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if let err = net.liveActivityError {
-                        Text(err).font(.caption).foregroundStyle(.red)
+                    if !net.isLiveContainer {
+                        Button(net.liveActivityOn ? "关闭真装版灵动岛" : "开启真装版灵动岛（Live Activity）") {
+                            net.toggleLiveActivity()
+                        }
+                        Text("默认只开真装版灵动岛，不抢正在播放；上面的正在播放岛可选。打开软件自动开启，手动关掉的下次不自动开。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let err = net.liveActivityError {
+                            Text(err).font(.caption).foregroundStyle(.red)
+                        }
                     }
                     Toggle("允许其他软件同时播放", isOn: $mixWithOthers)
                     Text("默认开：灵动岛和悬浮窗的无声音频跟抖音等其他软件混音，不会把它们暂停。关掉会独占音频，其他软件可能自动暂停。")

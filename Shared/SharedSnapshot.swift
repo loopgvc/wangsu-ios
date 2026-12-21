@@ -28,12 +28,15 @@ enum RuntimeEnvironment {
         let bundlePath = Bundle.main.bundlePath
         let home = NSHomeDirectory()
         let markers = ["LiveContainer", "/Documents/Applications/",
-                       "/Documents/Containers/", "/SharedDocuments/"]
+                       "/Documents/Containers/", "/SharedDocuments/", "/Documents/"]
         if markers.contains(where: { bundlePath.contains($0) || home.contains($0) }) {
             return true
         }
         // 真装版 bundle 一定在系统 Bundle 容器里；不在就是被宿主加载的客 App
         if !bundlePath.contains("/Bundle/Application/") { return true }
+        // 进程参数指向宿主可执行文件也是 LC 信号
+        if let arg0 = ProcessInfo.processInfo.arguments.first,
+           arg0.contains("LiveContainer") { return true }
         return false
     }
     /// 界面诊断用：一眼看出判成了哪版、依据的路径长什么样

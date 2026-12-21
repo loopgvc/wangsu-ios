@@ -434,7 +434,7 @@ final class NetworkMonitor: ObservableObject {
     }
     func toggleLiveActivity() {
         if isLiveContainer {
-            liveActivityError = "LC 版用不了真装版灵动岛（要真装占名额），已改用封面岛"
+            liveActivityError = nil // LC 版不显示真装版报错，静默改用封面岛
             if !island.isOn { toggleIsland() }
             return
         }
