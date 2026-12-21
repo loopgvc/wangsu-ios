@@ -430,7 +430,7 @@ final class PiPWindow: NSObject, ObservableObject {
         layer.videoGravity = .resizeAspect
         layer.backgroundColor = UIColor.black.cgColor
         if #available(iOS 17.0, *) {
-            layer.preventDisplaySleepDuringVideoPlayback = true
+            layer.preventsDisplaySleepDuringVideoPlayback = true
         }
         window.addSubview(v)
         hostView = v
