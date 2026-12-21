@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1539"
+    static let display = "v1.0.20261221-1611"
 }
 
 struct ContentView: View {
@@ -294,6 +294,16 @@ struct ContentView: View {
                 }
             }
             Text(net.counterDiag).font(.caption2).foregroundStyle(.secondary)
+            if net.isLiveContainer {
+                Text("封面岛要占正在播放：开启瞬间抖音可能暂停一次，再播抖音会反占岛。悬浮窗单独开不抢音频。")
+                    .font(.caption2).foregroundStyle(.secondary)
+                if !net.islandDiag.isEmpty {
+                    Text(net.islandDiag).font(.caption2).foregroundStyle(.secondary)
+                }
+                if !net.pipDiag.isEmpty {
+                    Text(net.pipDiag).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
             if let err = net.island.errorMessage {
                 Text(err).font(.caption).foregroundStyle(.red)
             }
