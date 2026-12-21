@@ -143,6 +143,7 @@ final class NowPlayingIsland: ObservableObject {
     private var cachedArtworkDownColor = ""
     private var lastTitle = ""
     private var lastNetwork = "\u{0}"
+    private var lastSubmitAt = Date.distantPast
 
     func start() {
         guard !isOn else { return }
@@ -164,6 +165,7 @@ final class NowPlayingIsland: ObservableObject {
         cachedArtwork = nil
         lastTitle = ""
         lastNetwork = "\u{0}"
+        lastSubmitAt = .distantPast
         startDate = Date()
         registerRemoteCommands()
         observeInterruptions()
@@ -215,10 +217,10 @@ final class NowPlayingIsland: ObservableObject {
         player.play()
     }
 
-    // MARK: 每 2 秒更新歌名里的网速（太频繁会让封面一直翻转）
+    // MARK: 每 2.5 秒更新歌名里的网速（太频繁会让封面一直翻转）
     private func startTimer() {
         timer?.invalidate()
-        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 2.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.updateNowPlaying() }
         }
         RunLoop.main.add(t, forMode: .common)
@@ -237,8 +239,11 @@ final class NowPlayingIsland: ObservableObject {
         DeviceOrientationMonitor.shared.refresh()
     }
 
-    func updateNowPlaying() {
+    func updateNowPlaying(force: Bool = false) {
         guard isOn else { return }
+        // 主循环每秒也会调进来：封面岛最快 2.5 秒提交一次，
+        // 不然每秒换封面/标题，灵动岛一直翻转（用户反馈翻转太快）
+        if !force, Date().timeIntervalSince(lastSubmitAt) < 2.5 { return }
         if !player.isPlaying || !engine.isRunning { resume() }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
         let hidden = isLandscapeNow
@@ -273,8 +278,19 @@ final class NowPlayingIsland: ObservableObject {
         // 横屏时封面数字隐藏（只剩深色底），转回竖屏自动恢复
         // 显示文字变了就重画：之前要变化超 25% 才换封面，紧凑态只看
         // 封面，850K/s 变 900K/s 岛上看起来就是冻住不刷新。
-        let downText = compact(v.down, mbps: v.mbps)
-        let upText = compact(v.up, mbps: v.mbps)
+        // 封面数字按档位取整再比：小变化不换封面，少翻转。
+        // K 档按 50K 一档、M 档按 0.5M 一档，岛上看个大概够了，
+        // 精确数字看悬浮窗/主界面
+        func bucket(_ bps: Double) -> Double {
+            if bps < 1024 { return 0 }
+            let kb = bps / 1024
+            if kb < 1000 { return max(1024, (kb / 50).rounded() * 50 * 1024) }
+            let mb = kb / 1024
+            return (mb * 2).rounded() / 2 * 1024 * 1024
+        }
+        let downBucket = bucket(v.down), upBucket = bucket(v.up)
+        let downText = compact(downBucket, mbps: v.mbps)
+        let upText = compact(upBucket, mbps: v.mbps)
         let artworkChanged = cachedArtwork == nil
             || hidden != cachedArtworkHidden
             || v.mbps != cachedArtworkMbps
@@ -286,7 +302,7 @@ final class NowPlayingIsland: ObservableObject {
             || downText != cachedArtworkDownText
             || upText != cachedArtworkUpText
         if artworkChanged {
-            cachedArtwork = Self.artwork(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden,
+            cachedArtwork = Self.artwork(down: downBucket, up: upBucket, mbps: v.mbps, hidden: hidden,
                                          scale: fontScale, opacity: opacity, mode: displayMode,
                                          upColorHex: upColorHex, downColorHex: downColorHex)
             cachedArtworkDown = v.down
@@ -301,13 +317,13 @@ final class NowPlayingIsland: ObservableObject {
             cachedArtworkUpColor = upColorHex
             cachedArtworkDownColor = downColorHex
         }
-        // 歌名、网络、封面都没变就不重复提交，免得系统反复刷新/翻转
-        // LC 里正在播放归宿主进程，宿主/抖音随时可能覆盖；
-        // 每秒重写一遍夺回来，不做未变化跳过
-        if !RuntimeEnvironment.isLiveContainerGuest
-            && !artworkChanged && title == lastTitle && v.network == lastNetwork {
+        // 歌名、网络、封面都没变就不重复提交，免得系统反复刷新/翻转。
+        // LC 里也不再每秒重写夺回（那正是翻转太快的来源）；
+        // 被抖音占走就让它占，用户手动重开封面岛再夺回。
+        if !force && !artworkChanged && title == lastTitle && v.network == lastNetwork {
             return
         }
+        lastSubmitAt = Date()
         lastTitle = title
         lastNetwork = v.network
         let opts = AVAudioSession.sharedInstance().categoryOptions
@@ -321,7 +337,7 @@ final class NowPlayingIsland: ObservableObject {
     func refreshArtwork() {
         cachedArtwork = nil
         lastTitle = ""
-        updateNowPlaying()
+        updateNowPlaying(force: true)
     }
 
     /// 把上下行数字画进封面：左上传右下载，一行紧凑数字如
@@ -332,7 +348,7 @@ final class NowPlayingIsland: ObservableObject {
                                 mode: SpeedDisplayMode = .both,
                                 upColorHex: String = SpeedColor.defaultUpHex,
                                 downColorHex: String = SpeedColor.defaultDownHex) -> MPMediaItemArtwork {
-        let size = CGSize(width: 400, height: 400)
+        let size = CGSize(width: 600, height: 600)
         func text(_ bps: Double) -> String {
             mbps ? FormatSpeed.speed(bps, mbps: true) : FormatSpeed.compact(bps)
         }
@@ -351,28 +367,27 @@ final class NowPlayingIsland: ObservableObject {
             if mode.showUp && !u.isEmpty { parts.append((u, upColor)) }
             if mode.showDown && !d.isEmpty { parts.append((d, downColor)) }
             if parts.isEmpty { parts.append(("•", UIColor.gray)) }
-            if !parts.isEmpty {
-                var fontSize: CGFloat = 84 * scale
+            // 上下两行大字：紧凑态封面缩略图只有一小块，
+            // 一行挤两个数字太小看不清（用户反馈）。上传上行、
+            // 下载下行，每行字号拉满宽度，黑底粗字。
+            let lineH = size.height / CGFloat(max(parts.count, 1))
+            for (i, part) in parts.enumerated() {
+                var fontSize: CGFloat = 260 * scale
                 var line = NSAttributedString()
                 var ts = CGSize.zero
                 repeat {
                     let font = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .heavy)
-                    let m = NSMutableAttributedString()
-                    for (i, part) in parts.enumerated() {
-                        if i > 0 {
-                            m.append(NSAttributedString(string: "  ", attributes: [.font: font]))
-                        }
-                        m.append(NSAttributedString(string: part.0, attributes: [
-                            .font: font,
-                            .foregroundColor: part.1.withAlphaComponent(opacity),
-                        ]))
-                    }
-                    line = m
+                    line = NSAttributedString(string: part.0, attributes: [
+                        .font: font,
+                        .foregroundColor: part.1.withAlphaComponent(opacity),
+                        .strokeColor: UIColor.black,
+                        .strokeWidth: -2.0,
+                    ])
                     ts = line.size()
-                    fontSize -= 6
-                } while ts.width > size.width - 16 && fontSize > 28
+                    fontSize -= 8
+                } while (ts.width > size.width - 24 || ts.height > lineH - 8) && fontSize > 40
                 line.draw(at: CGPoint(x: (size.width - ts.width) / 2,
-                                      y: (size.height - ts.height) / 2))
+                                      y: lineH * CGFloat(i) + (lineH - ts.height) / 2))
             }
         }
         return MPMediaItemArtwork(boundsSize: size) { _ in image }

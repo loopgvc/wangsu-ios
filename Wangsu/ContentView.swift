@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1611"
+    static let display = "v1.0.20261221-1643"
 }
 
 struct ContentView: View {
@@ -241,7 +241,7 @@ struct ContentView: View {
     private var realtimeNetworkCard: some View {
         card("实时网络", icon: "chart.bar.fill") {
             if net.isLiveContainer {
-                Text("LC 版：封面岛 + 悬浮窗，打开自动开封面岛挂后台。")
+                Text("LC 版：默认只开悬浮窗（不抢音频），封面岛手动开。")
                     .font(.caption).foregroundStyle(.yellow)
             }
             BarChart(down: net.historyDown, up: net.historyUp)
@@ -268,14 +268,14 @@ struct ContentView: View {
             Button {
                 net.startAll()
             } label: {
-                Label(net.isLiveContainer ? (net.allOn ? "封面岛已开启" : "一键开启封面岛") : (net.allOn ? "真装版灵动岛已开启" : "一键开启真装版灵动岛"),
+                Label(net.isLiveContainer ? (net.allOn ? "悬浮窗已开启" : "一键开启悬浮窗") : (net.allOn ? "真装版灵动岛已开启" : "一键开启真装版灵动岛"),
                       systemImage: "capsule.fill").frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent)
             HStack(spacing: 12) {
                 Button {
                     net.toggleIsland()
                 } label: {
-                    Label(net.islandOn ? "关闭正在播放岛" : "正在播放岛（可选）", systemImage: "capsule.fill")
+                    Label(net.islandOn ? "关闭封面岛" : "封面岛（手动开）", systemImage: "capsule.fill")
                         .frame(maxWidth: .infinity)
                 }.buttonStyle(.bordered)
                 Button {
@@ -295,7 +295,7 @@ struct ContentView: View {
             }
             Text(net.counterDiag).font(.caption2).foregroundStyle(.secondary)
             if net.isLiveContainer {
-                Text("封面岛要占正在播放：开启瞬间抖音可能暂停一次，再播抖音会反占岛。悬浮窗单独开不抢音频。")
+                Text("封面岛占正在播放、会暂停抖音等其他软件，且跟听歌互相顶替，所以默认不开、手动开。悬浮窗混音不抢音频，默认开。")
                     .font(.caption2).foregroundStyle(.secondary)
                 if !net.islandDiag.isEmpty {
                     Text(net.islandDiag).font(.caption2).foregroundStyle(.secondary)
@@ -729,7 +729,7 @@ struct ContentView: View {
                     Toggle("灵动岛挂后台（正在播放，可选）", isOn: Binding(
                         get: { net.islandOn },
                         set: { _ in net.toggleIsland() }))
-                    Text("借正在播放占灵动岛：后台循环无声音频保活，歌名位置每秒显示网速，切到别的 App 也能看，LiveContainer 里也能挂。默认允许其他软件同时播放，不暂停抖音等软件；但正在播放位置仍可能跟听歌软件互相顶替。后台时 FPS 是本软件界面的旧值，不显示。")
+                    Text("借正在播放占灵动岛：封面大字显示网速，约 2.5 秒更新一次。注意：它必须非混音才上得了岛，开着会暂停抖音等其他软件、跟听歌互相顶替，没有办法两全；LC 版默认不开，要用手动开。悬浮窗混音不抢音频。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.island.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
@@ -767,7 +767,7 @@ struct ContentView: View {
                         }
                     }
                     Toggle("允许其他软件同时播放", isOn: $mixWithOthers)
-                    Text("默认开：灵动岛和悬浮窗的无声音频跟抖音等其他软件混音，不会把它们暂停。关掉会独占音频，其他软件可能自动暂停。")
+                    Text("默认开：悬浮窗无声音频混音，不暂停抖音等其他软件。封面岛例外——它必须非混音才上得了岛，开着就会暂停其他软件，这个开关管不了它。")
                         .font(.caption).foregroundStyle(.secondary)
                     Toggle("画中画悬浮窗", isOn: Binding(
                         get: { net.pipOn },

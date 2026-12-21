@@ -193,8 +193,10 @@ final class NetworkMonitor: ObservableObject {
         if pip.isOn {
             pip.stop()
             wantPiP = false
+            if isLiveContainer { UserDefaults.standard.set(true, forKey: "wangsu.lcPiPOff") }
         } else {
             wantPiP = true
+            if isLiveContainer { UserDefaults.standard.set(false, forKey: "wangsu.lcPiPOff") }
             pip.start()
         }
         pipOn = pip.isOn
@@ -209,7 +211,9 @@ final class NetworkMonitor: ObservableObject {
     /// 顺手关掉，悬浮窗保持用户自己的选择（可选，单独按钮开关）。
     func startAll() {
         if isLiveContainer {
-            if !island.isOn { toggleIsland() }
+            // LC 默认只开悬浮窗（混音不抢音频）；封面岛手动开，
+            // 它占正在播放会暂停抖音等其他软件
+            if !pip.isOn { togglePiP() }
             return
         }
         wantLiveActivity = true
@@ -218,20 +222,22 @@ final class NetworkMonitor: ObservableObject {
         startLiveActivityIfWanted()
         ensureBackgroundKeepalive()
     }
-    var allOn: Bool { isLiveContainer ? islandOn : liveActivityOn }
+    var allOn: Bool { isLiveContainer ? pipOn : liveActivityOn }
     /// 打开软件自动开启（每进程一次），按用户上次想要的状态。
     func autoStartIfNeeded() {
         guard !didAutoStart else { return }
         didAutoStart = true
         if isLiveContainer {
-            // LC 里真装岛/小组件用不了，自动开封面岛（正在播放）挂后台，
-            // 用户手动关过就不再自动开；悬浮窗按上次选择
-            liveActivityDiag = "LC 版：真装版灵动岛/小组件要真装才能用，这里用封面岛"
-            if wantPiP { startPiPIfWanted() }
-            if !UserDefaults.standard.bool(forKey: "wangsu.lcIslandOff") {
+            // LC 里真装岛/小组件用不了。默认只自动开悬浮窗（混音，
+            // 不暂停抖音）；封面岛占正在播放、非混音会暂停其他软件，
+            // 改手动开，永不自动开（用户反馈占用音频用不了其他的）。
+            // 上岛后切混音保不住正在播放（WWDC22 非混音才有资格），
+            // 没有可靠办法两全，只能二选一。
+            liveActivityDiag = "LC 版：默认悬浮窗，封面岛手动开（会暂停其他软件）"
+            if !UserDefaults.standard.bool(forKey: "wangsu.lcPiPOff") {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 800_000_000)
-                    if !self.island.isOn { self.toggleIsland() }
+                    if !self.pip.isOn { self.togglePiP() }
                 }
             }
             return
@@ -436,8 +442,8 @@ final class NetworkMonitor: ObservableObject {
     }
     func toggleLiveActivity() {
         if isLiveContainer {
-            liveActivityError = nil // LC 版不显示真装版报错，静默改用封面岛
-            if !island.isOn { toggleIsland() }
+            liveActivityError = nil // LC 版不显示真装版报错，静默改用悬浮窗
+            if !pip.isOn { togglePiP() }
             return
         }
         #if canImport(ActivityKit)
