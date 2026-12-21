@@ -426,7 +426,7 @@ final class PiPWindow: NSObject, ObservableObject {
         repositionHostView()
         window.bringSubviewToFront(v)
         var tb: CMTimebase?
-        CMTimebaseCreateWithSourceClock(nil,
+        CMTimebaseCreateWithSourceClock(allocator: kCFAllocatorDefault,
                                         sourceClock: CMClockGetHostTimeClock(),
                                         timebaseOut: &tb)
         if let tb {
@@ -437,10 +437,7 @@ final class PiPWindow: NSObject, ObservableObject {
         }
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: layer, playbackDelegate: self)
-        guard let c = AVPictureInPictureController(contentSource: source) else {
-            errorMessage = "悬浮窗开启失败：系统不支持画中画"
-            teardown(); return
-        }
+        let c = AVPictureInPictureController(contentSource: source)
         c.delegate = self
         c.canStartPictureInPictureAutomaticallyFromInline = true
         c.requiresLinearPlayback = true
