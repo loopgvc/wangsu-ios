@@ -22,6 +22,14 @@ import CoreVideo
 /// - 宽高对齐 16 的倍数（H.264 硬解友好）；一次开启期间尺寸固定，
 ///   大小档位改了关掉重开才生效，避免队列里混不同尺寸片段黑屏。
 /// 小窗可拖动、可缩放；占用画中画，跟视频类 App 的画中画冲突。
+/// LC 悬浮宿主视图：图层本身就是 AVSampleBufferDisplayLayer
+/// （Apple 示例/Blink 等成熟项目的写法），而不是普通视图挂子图层——
+/// 挂子图层时系统画中画可能只拿到宿主视图的黑底，帧不进小窗。
+final class SampleBufferHostView: UIView {
+    override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+    var displayLayer: AVSampleBufferDisplayLayer { layer as! AVSampleBufferDisplayLayer }
+}
+
 @MainActor
 final class PiPWindow: NSObject, ObservableObject {
     @Published private(set) var isOn = false
@@ -227,7 +235,7 @@ final class PiPWindow: NSObject, ObservableObject {
         player = nil
         playerLayer?.removeFromSuperlayer()
         playerLayer = nil
-        sampleLayer?.flush()
+        sampleLayer?.sampleBufferRenderer.flush()
         sampleLayer?.removeFromSuperlayer()
         sampleLayer = nil
         timebase = nil
@@ -390,7 +398,9 @@ final class PiPWindow: NSObject, ObservableObject {
         let h = max(w * CGFloat(effectiveHeightRatio), CGFloat(Self.minWindowHeight))
         v.frame = CGRect(x: 12, y: window.bounds.height - h - 100, width: w, height: h)
         playerLayer?.frame = v.bounds
-        sampleLayer?.frame = v.bounds
+        // LC 宿主视图的图层本身就是显示图层，frame 由视图决定，
+        // 再设成 bounds 会把位置清零跑到左上角
+        if let sl = sampleLayer, sl !== v.layer { sl.frame = v.bounds }
     }
 
     private func startTimer() {
@@ -411,15 +421,17 @@ final class PiPWindow: NSObject, ObservableObject {
             errorMessage = "悬浮窗开启失败：找不到窗口"
             teardown(); return
         }
-        let v = UIView()
+        let v = SampleBufferHostView()
         v.backgroundColor = .black
         v.layer.cornerRadius = 8
         v.clipsToBounds = true
         v.isUserInteractionEnabled = false
-        let layer = AVSampleBufferDisplayLayer()
+        let layer = v.displayLayer
         layer.videoGravity = .resizeAspect
         layer.backgroundColor = UIColor.black.cgColor
-        v.layer.addSublayer(layer)
+        if #available(iOS 17.0, *) {
+            layer.preventDisplaySleepDuringVideoPlayback = true
+        }
         window.addSubview(v)
         hostView = v
         sampleLayer = layer
@@ -435,6 +447,11 @@ final class PiPWindow: NSObject, ObservableObject {
             layer.controlTimebase = tb
             timebase = tb
         }
+        // 先喂几帧让图层有画面，再建控制器（空图层建 PiP 小窗就是黑条）
+        isOn = true
+        enqueueSampleFrame()
+        enqueueSampleFrame()
+        enqueueSampleFrame()
         let source = AVPictureInPictureController.ContentSource(
             sampleBufferDisplayLayer: layer, playbackDelegate: self)
         let c = AVPictureInPictureController(contentSource: source)
@@ -445,14 +462,15 @@ final class PiPWindow: NSObject, ObservableObject {
         possibleObservation = c.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.tryStartPiP() }
         }
-        enqueueSampleFrame()
         startTimer()
         tryStartPiP()
     }
 
     private func enqueueSampleFrame() {
         guard isOn, let layer = sampleLayer else { return }
-        if layer.status == .failed { layer.flush() }
+        if layer.sampleBufferRenderer.status == .failed {
+            layer.sampleBufferRenderer.flush()
+        }
         let v = valueProvider?() ?? (down: 0, up: 0, fps: 0, network: "", mbps: false)
         let hidden = DeviceOrientationMonitor.shared.refresh()
         let image = renderImage(down: v.down, up: v.up, mbps: v.mbps, hidden: hidden)
@@ -470,9 +488,28 @@ final class PiPWindow: NSObject, ObservableObject {
                                      to: NSMutableDictionary.self)
             dict[kCMSampleAttachmentKey_DisplayImmediately as String] = NSNumber(value: true)
         }
-        layer.enqueue(sample)
+        // 自检：数帧里亮像素，区分「图本身黑」还是「系统没显示」
+        var bright = 0
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        if let base = CVPixelBufferGetBaseAddress(buffer) {
+            let row = CVPixelBufferGetBytesPerRow(buffer)
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            var y = 0
+            while y < frameHeight {
+                var x = 0
+                while x < frameWidth * 4 {
+                    if ptr[y * row + x] > 60 || ptr[y * row + x + 1] > 60
+                        || ptr[y * row + x + 2] > 60 { bright += 1 }
+                    x += 16
+                }
+                y += 4
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
+        layer.sampleBufferRenderer.enqueue(sample)
         fedFrameCount += 1
-        diagMessage = "LC 悬浮：已喂 \(fedFrameCount) 帧 · 图层状态 \(layer.status.rawValue)"
+        let err = layer.sampleBufferRenderer.error?.localizedDescription ?? "无"
+        diagMessage = "LC 悬浮：已喂 \(fedFrameCount) 帧 · 渲染状态 \(layer.sampleBufferRenderer.status.rawValue) · 亮像素 \(bright) · 错误 \(err)"
     }
 
     /// 预加载片段再入队：能播、时长正常才用，坏片段直接丢
@@ -647,6 +684,7 @@ final class PiPWindow: NSObject, ObservableObject {
             kCVPixelBufferCGImageCompatibilityKey as String: true,
             kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+            kCVPixelBufferMetalCompatibilityKey as String: true,
         ]
         var pb: CVPixelBuffer?
         guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA,
