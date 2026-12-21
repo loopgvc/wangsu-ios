@@ -36,7 +36,7 @@ final class PiPWindow: NSObject, ObservableObject {
     var downColorHex: String = SpeedColor.defaultDownHex
     /// 真自定义：宽度占屏幕百分比 0.30-0.95，高度比例=高/宽
     var widthPercent: Double = 0.45
-    var heightRatio: Double = 0.24
+    var heightRatio: Double = 0.42
     var mixWithOthers: Bool = WangsuAudioSession.savedMixWithOthers
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 

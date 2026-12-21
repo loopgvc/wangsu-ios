@@ -121,35 +121,12 @@ private func laSingleColor(_ state: SpeedActivityAttributes.ContentState) -> Col
 struct SpeedLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SpeedActivityAttributes.self) { context in
-            HStack(spacing: 16) {
-                VStack(alignment: .leading) {
-                    Text(context.state.networkName).font(.caption).foregroundStyle(.secondary)
-                    if !laUpText(context.state).isEmpty && !laDownText(context.state).isEmpty {
-                        HStack(spacing: 16) {
-                            Text(laUpText(context.state))
-                                .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                                .foregroundStyle(Color(speedHex: context.state.upColorHex).opacity(context.state.opacity)).monospacedDigit()
-                            Text(laDownText(context.state))
-                                .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                                .foregroundStyle(Color(speedHex: context.state.downColorHex).opacity(context.state.opacity)).monospacedDigit()
-                        }.frame(maxWidth: .infinity, alignment: .center)
-                    } else if !laSingleText(context.state).isEmpty {
-                        Text(laSingleText(context.state))
-                            .font(.system(size: 20 * context.state.fontScale, weight: .bold))
-                            .foregroundStyle(laSingleColor(context.state).opacity(context.state.opacity)).monospacedDigit()
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
-                }
-                Spacer()
-                VStack {
-                    Text(String(format: "%.0f", context.state.fps)).font(.title.bold()).monospacedDigit()
-                    Text("FPS").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .padding()
-            .activityBackgroundTint(.black.opacity(0.6))
-            .activitySystemActionForegroundColor(.white)
-            .transaction { $0.animation = nil }
+            // 锁屏不要大黑条：ActivityKit 不能单独关锁屏只留灵动岛，
+            // 锁屏视图压到极小 1pt 透明，只保留灵动岛显示。
+            Color.clear
+                .frame(height: 1)
+                .activityBackgroundTint(.clear)
+                .activitySystemActionForegroundColor(.clear)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {

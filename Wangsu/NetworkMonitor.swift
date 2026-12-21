@@ -104,6 +104,8 @@ final class NetworkMonitor: ObservableObject {
     private var fpsValue: Double = 0
     #if canImport(ActivityKit)
     private var activity: Activity<SpeedActivityAttributes>?
+    private var lastLiveTextKey = ""
+    private var lastLiveSentAt = Date.distantPast
     #endif
 
     init() {
@@ -439,7 +441,7 @@ final class NetworkMonitor: ObservableObject {
         }
         #endif
     }
-    func refreshLiveActivity() { updateLiveActivity() }
+    func refreshLiveActivity() { updateLiveActivity(force: true) }
     private func liveState() -> SpeedActivityAttributes.ContentState {
         SpeedActivityAttributes.ContentState(
             downBytesPerSec: downRate, upBytesPerSec: upRate,
@@ -448,7 +450,7 @@ final class NetworkMonitor: ObservableObject {
             displayMode: liveDisplayMode, hidden: island.isLandscapeNow,
             upColorHex: liveUpColorHex, downColorHex: liveDownColorHex)
     }
-    private func updateLiveActivity() {
+    private func updateLiveActivity(force: Bool = false) {
         #if canImport(ActivityKit)
         // 活动被系统结束/用户划掉后自动重开，别冻在旧数字上
         if liveActivityOn, let a = activity,
@@ -462,8 +464,19 @@ final class NetworkMonitor: ObservableObject {
         // 预算被限流，content 看起来没变就重启，结果岛反复自己关闭
         // （用户报的）。只继续发更新，staleDate 放宽到 60 秒，
         // 限流时岛上保留旧数字而不是变空/消失。
+        // 卡屏限流：每秒硬推会撞系统频繁更新预算被限流，岛冻在旧数字。
+        // 只在显示文字/设置真正变化时推，且最快 2 秒一次；保活每拍检查。
+        ensureBackgroundKeepalive()
+        let key = [FormatSpeed.compact(upRate), FormatSpeed.compact(downRate),
+                   networkName, String(liveFontScale), String(liveOpacity),
+                   String(liveDisplayMode.rawValue), String(island.isLandscapeNow),
+                   liveUpColorHex, liveDownColorHex].joined(separator: "|")
+        let now = Date()
+        guard force || (key != lastLiveTextKey && now.timeIntervalSince(lastLiveSentAt) >= 2) else { return }
+        lastLiveTextKey = key
+        lastLiveSentAt = now
         let state = liveState()
-        lastLiveUpdateAt = Date()
+        lastLiveUpdateAt = now
         refreshLiveDiag()
         Task { await a.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(60))) }
         #endif

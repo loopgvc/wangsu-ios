@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1157"
+    static let display = "v1.0.20261221-1340"
 }
 
 struct ContentView: View {
@@ -18,8 +18,8 @@ struct ContentView: View {
     @AppStorage("wangsu.displayMode") private var displayModeRaw = SpeedDisplayMode.both.rawValue
     @AppStorage("wangsu.upColorHex") private var upColorHex = SpeedColor.defaultUpHex
     @AppStorage("wangsu.downColorHex") private var downColorHex = SpeedColor.defaultDownHex
-    @AppStorage("wangsu.pipWidthPercentV2") private var pipWidthPercent = 0.45
-    @AppStorage("wangsu.pipHeightRatioV2") private var pipHeightRatio = 0.24
+    @AppStorage("wangsu.pipWidthPercentV3") private var pipWidthPercent = 0.45
+    @AppStorage("wangsu.pipHeightRatioV3") private var pipHeightRatio = 0.42
     @AppStorage("wangsu.pipFontScaleV2") private var pipFontScale = 1.25
     @AppStorage("wangsu.pipBackgroundOpacity") private var pipBackgroundOpacity = 1.0
     @State private var pipRestartTask: Task<Void, Never>?
