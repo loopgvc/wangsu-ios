@@ -27,7 +27,7 @@ final class PiPWindow: NSObject, ObservableObject {
     @Published private(set) var isOn = false
     @Published private(set) var errorMessage: String?
 
-    var fontScale: Double = 1.0
+    var fontScale: Double = 1.25
     var opacity: Double = 1.0
     /// 悬浮窗背景透明度 0-1，默认 1（背景最实），跟数字透明度分开
     var backgroundOpacity: Double = 1.0
@@ -35,8 +35,8 @@ final class PiPWindow: NSObject, ObservableObject {
     var upColorHex: String = SpeedColor.defaultUpHex
     var downColorHex: String = SpeedColor.defaultDownHex
     /// 真自定义：宽度占屏幕百分比 0.30-0.95，高度比例=高/宽
-    var widthPercent: Double = 0.65
-    var heightRatio: Double = 0.31
+    var widthPercent: Double = 0.45
+    var heightRatio: Double = 0.24
     var mixWithOthers: Bool = WangsuAudioSession.savedMixWithOthers
     var valueProvider: (@MainActor () -> (down: Double, up: Double, fps: Double, network: String, mbps: Bool))?
 
@@ -72,7 +72,7 @@ final class PiPWindow: NSObject, ObservableObject {
     }
     private var targetWidth: Int {
         let screenW = Double(UIScreen.main.bounds.width)
-        return Self.aligned16(max(192, min(1200, screenW * min(max(widthPercent,0.30),0.95) * 2)))
+        return Self.aligned16(max(960, min(1440, screenW * min(max(widthPercent,0.25),0.80) * 4)))
     }
     private var targetHeight: Int {
         Self.aligned16(Double(targetWidth) * min(max(heightRatio,0.15),0.60))
@@ -454,7 +454,7 @@ final class PiPWindow: NSObject, ObservableObject {
             AVVideoWidthKey: w,
             AVVideoHeightKey: h,
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 600_000,
+                AVVideoAverageBitRateKey: 2_500_000,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264BaselineAutoLevel,
                 AVVideoMaxKeyFrameIntervalKey: 4,
                 AVVideoAllowFrameReorderingKey: false,
@@ -589,7 +589,7 @@ final class PiPWindow: NSObject, ObservableObject {
             // 两侧都小于 1K 时留小圆点占位，别整窗纯黑像黑屏
             if parts.isEmpty { parts.append(("•", UIColor.gray)) }
             if !parts.isEmpty {
-                var fontSize: CGFloat = 62 * min(fontScale, 1.15) * (size.height / 200)
+                var fontSize: CGFloat = 88 * min(fontScale, 1.35) * (size.height / 200)
                 var line = NSAttributedString()
                 var ts = CGSize.zero
                 repeat {
@@ -607,7 +607,7 @@ final class PiPWindow: NSObject, ObservableObject {
                     line = m
                     ts = line.size()
                     fontSize -= 4
-                } while (ts.width > size.width - 56 || ts.height > size.height * 0.52) && fontSize > 24
+                } while (ts.width > size.width - 40 || ts.height > size.height * 0.74) && fontSize > 24
                 line.draw(at: CGPoint(x: (size.width - ts.width) / 2,
                                       y: (size.height - ts.height) / 2))
             }

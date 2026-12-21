@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-0623"
+    static let display = "v1.0.20261221-1157"
 }
 
 struct ContentView: View {
@@ -18,9 +18,9 @@ struct ContentView: View {
     @AppStorage("wangsu.displayMode") private var displayModeRaw = SpeedDisplayMode.both.rawValue
     @AppStorage("wangsu.upColorHex") private var upColorHex = SpeedColor.defaultUpHex
     @AppStorage("wangsu.downColorHex") private var downColorHex = SpeedColor.defaultDownHex
-    @AppStorage("wangsu.pipWidthPercent") private var pipWidthPercent = 0.65
-    @AppStorage("wangsu.pipHeightRatio") private var pipHeightRatio = 0.31
-    @AppStorage("wangsu.pipFontScale") private var pipFontScale = 1.0
+    @AppStorage("wangsu.pipWidthPercentV2") private var pipWidthPercent = 0.45
+    @AppStorage("wangsu.pipHeightRatioV2") private var pipHeightRatio = 0.24
+    @AppStorage("wangsu.pipFontScaleV2") private var pipFontScale = 1.25
     @AppStorage("wangsu.pipBackgroundOpacity") private var pipBackgroundOpacity = 1.0
     @State private var pipRestartTask: Task<Void, Never>?
     @AppStorage("wangsu.mixWithOthers") private var mixWithOthers = true
@@ -755,8 +755,8 @@ struct ContentView: View {
                         set: { _ in net.togglePiP() }))
                     pipPreview
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack { Text("悬浮窗宽度"); Spacer(); Text("\(Int(pipWidthPercent * 100))% 屏幕宽").foregroundStyle(.secondary).monospacedDigit() }
-                        Slider(value: $pipWidthPercent, in: 0.30...0.95, step: 0.01)
+                        HStack { Text("悬浮窗长度（宽度）"); Spacer(); Text("\(Int(pipWidthPercent * 100))% 屏幕宽").foregroundStyle(.secondary).monospacedDigit() }
+                        Slider(value: $pipWidthPercent, in: 0.25...0.80, step: 0.01)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         HStack { Text("悬浮窗高度比例"); Spacer(); Text("\(Int(pipHeightRatio * 100))% 宽").foregroundStyle(.secondary).monospacedDigit() }
