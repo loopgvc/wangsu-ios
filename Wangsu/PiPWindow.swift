@@ -70,12 +70,24 @@ final class PiPWindow: NSObject, ObservableObject {
     private static func aligned16(_ v: Double) -> Int {
         max(16, Int((v / 16).rounded()) * 16)
     }
-    private var targetWidth: Int {
+    /// 系统画中画有最小高度（约 64pt）：窗口太扁时系统会按最小高度等比
+    /// 把宽度拉长（15% 高度比例实测被拉成整屏宽大黑条，长度滑杆像没生效）。
+    /// 所以实际高度比例有下限：保证目标宽度下高度不低于约 64pt，
+    /// 长度滑杆改多少，窗口就按多少宽开，不再被系统拉长。
+    static let minWindowHeight: Double = 64
+    var effectiveHeightRatio: Double {
         let screenW = Double(UIScreen.main.bounds.width)
-        return Self.aligned16(max(960, min(1440, screenW * min(max(widthPercent,0.25),0.80) * 4)))
+        let w = screenW * min(max(widthPercent, 0.25), 0.80)
+        return min(0.85, max(min(max(heightRatio, 0.15), 0.60), Self.minWindowHeight / max(w, 1)))
+    }
+    private var targetWidth: Int {
+        // 旧版帧宽钳在 960-1440px：25% 和 45% 算出来都是 960，滑杆白改。
+        // 现在帧宽跟目标宽度成正比（3 倍渲染保清晰），滑杆立刻反映到帧尺寸。
+        let screenW = Double(UIScreen.main.bounds.width)
+        return Self.aligned16(max(320, min(1440, screenW * min(max(widthPercent,0.25),0.80) * 3)))
     }
     private var targetHeight: Int {
-        Self.aligned16(Double(targetWidth) * min(max(heightRatio,0.15),0.60))
+        Self.aligned16(Double(targetWidth) * effectiveHeightRatio)
     }
     private var frameWidth: Int { activeWidth > 0 ? activeWidth : targetWidth }
     private var frameHeight: Int { activeHeight > 0 ? activeHeight : targetHeight }
@@ -83,7 +95,17 @@ final class PiPWindow: NSObject, ObservableObject {
     func restartIfOn() {
         guard isOn else { return }
         stop()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.start() }
+        // 等旧画中画完全停掉再开新的，开太快会被系统拒绝、新尺寸不生效；
+        // 失败再补开一次。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+            guard let self, !self.isOn else { return }
+            self.start()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+                guard let self, !self.isOn, self.errorMessage != nil else { return }
+                self.errorMessage = nil
+                self.start()
+            }
+        }
     }
 
     func start() {
@@ -346,8 +368,11 @@ final class PiPWindow: NSObject, ObservableObject {
     /// 图层不在可见区画中画也会黑）
     private func repositionHostView() {
         guard let v = hostView, let window = v.superview else { return }
-        let w: CGFloat = 160
-        let h = w * CGFloat(frameHeight) / CGFloat(max(frameWidth, 1))
+        // 宿主视图尺寸就是目标悬浮窗尺寸（旧版写死 160 宽，系统按这个
+        // 尺寸加最小高度放大，长度滑杆传不到窗口上）
+        let screenW = window.bounds.width
+        let w = screenW * CGFloat(min(max(widthPercent, 0.25), 0.80))
+        let h = max(w * CGFloat(effectiveHeightRatio), CGFloat(Self.minWindowHeight))
         v.frame = CGRect(x: 12, y: window.bounds.height - h - 100, width: w, height: h)
         playerLayer?.frame = v.bounds
     }

@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1340"
+    static let display = "v1.0.20261221-1422"
 }
 
 struct ContentView: View {
@@ -103,7 +103,10 @@ struct ContentView: View {
     private var pipPreview: some View {
         GeometryReader { geo in
             let w = geo.size.width * CGFloat(pipWidthPercent)
-            let h = w * CGFloat(pipHeightRatio)
+            // 预览跟实际一致：系统画中画最小高度约 64pt，太扁会被拉长，
+            // 实际高度比例有下限（同 PiPWindow.effectiveHeightRatio）
+            let effRatio = min(0.85, max(min(max(pipHeightRatio, 0.15), 0.60), 64.0 / max(Double(UIScreen.main.bounds.width) * pipWidthPercent, 1)))
+            let h = max(w * CGFloat(effRatio), 52)
             ZStack {
                 // 预览底下垫渐变，拖背景透明度能直接看出背景变淡
                 RoundedRectangle(cornerRadius: 12)
@@ -770,7 +773,7 @@ struct ContentView: View {
                         HStack { Text("悬浮窗背景透明度"); Spacer(); Text("\(Int(pipBackgroundOpacity * 100))%").foregroundStyle(.secondary).monospacedDigit() }
                         Slider(value: $pipBackgroundOpacity, in: 0.0...1.0, step: 0.05)
                     }
-                    Text("上面是实时预览，拖滑杆就变。宽度/高度改完停手会自动重启悬浮窗按新尺寸开（没开就下次开生效）；数字大小/背景透明度下一段就生效（背景透明度 100% 背景最实、0% 背景最淡，只管悬浮窗背景，跟上面的数字透明度分开；系统画中画视频本身不透，调低是背景变淡接近黑，不能透出底下软件）。悬浮窗出来后还能双指捏合缩放、拖动位置；占用画中画，跟视频画中画冲突。数字透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
+                    Text("上面是实时预览，拖滑杆就变。宽度/高度改完停手会自动重启悬浮窗按新尺寸开（没开就下次开生效；系统画中画有最小高度，长度调短时高度会自动补到最小值，不然会被系统拉成整屏宽，预览已按实际样子画）；数字大小/背景透明度下一段就生效（背景透明度 100% 背景最实、0% 背景最淡，只管悬浮窗背景，跟上面的数字透明度分开；系统画中画视频本身不透，调低是背景变淡接近黑，不能透出底下软件）。悬浮窗出来后还能双指捏合缩放、拖动位置；占用画中画，跟视频画中画冲突。数字透明度/颜色/显示模式/横屏隐藏跟灵动岛共用上面的设置。")
                         .font(.caption).foregroundStyle(.secondary)
                     if let err = net.pip.errorMessage {
                         Text(err).font(.caption).foregroundStyle(.red)
