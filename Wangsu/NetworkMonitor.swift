@@ -105,6 +105,10 @@ final class NetworkMonitor: ObservableObject {
     private var timer: Timer?
     private var lastCounters: [String: InterfaceCounters] = [:]
     private var lastTime: Date?
+    /// 峰值滑动窗口样本（物理网卡字节增量）：峰值至少按 1 秒
+    /// 滑动平均算，不拿单拍瞬时值当峰值，免得短间隔一拍把
+    /// 峰值冲虚高。LC 版和真装版共用同一套口径。
+    private var peakSamples: [(start: Date, end: Date, down: Double, up: Double)] = []
     private let pathMonitor = NWPathMonitor()
     private var fpsValue: Double = 0
     #if canImport(ActivityKit)
@@ -267,9 +271,17 @@ final class NetworkMonitor: ObservableObject {
         timer = t
     }
 
+    /// 网卡口径（2026-12-25 修测速不准）：总数只认 en0（Wi-Fi）
+    /// 和 pdp_ip0（蜂窝）两个物理网卡。utun/ipsec/ppp 隧道只单独
+    /// 显示、绝不进总数和峰值——隧道里跑的就是物理网卡上那份流量，
+    /// 再算一次等于重复计数（截图总下载 7.6M/s 正好等于隧道数、
+    /// 蜂窝只有 3.9M/s，就是旧版取 max(物理, 隧道) 顶出来的；
+    /// 且所有 utun* 全加还会把多个隧道接口叠起来）。
+    /// en1 等其他 en 接口、lo0、awdl0、llw0、pdp_ip1 等一律 other，
+    /// 不进任何统计，免得隔空投送/回环/副卡流量污染总数。
     static func category(of name: String) -> String {
-        if name.hasPrefix("en") { return "wifi" }
-        if name.hasPrefix("pdp_ip") { return "cell" }
+        if name == "en0" { return "wifi" }
+        if name == "pdp_ip0" { return "cell" }
         if name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp") { return "vpn" }
         return "other"
     }
@@ -294,6 +306,30 @@ final class NetworkMonitor: ObservableObject {
             ptr = p.pointee.ifa_next
         }
         return result
+    }
+
+    /// 峰值更新：把最近样本往回累到覆盖时长 ≥1 秒为止，
+    /// 用这段窗口的平均速率候选峰值；窗口还凑不满 1 秒
+    /// （刚启动第一拍）先不记。后台挂起回来 dt 很大时，
+    /// 单样本就是长窗口平均，不会冲出假峰值。
+    private func updatePeak(windowStart: Date, windowEnd: Date,
+                            downBytes: Double, upBytes: Double) {
+        peakSamples.append((start: windowStart, end: windowEnd,
+                            down: downBytes, up: upBytes))
+        // 只留最近几秒样本，够凑 1 秒窗口即可
+        peakSamples.removeAll { $0.end < windowEnd.addingTimeInterval(-3) }
+        var downSum = 0.0, upSum = 0.0
+        var coveredFrom: Date?
+        for s in peakSamples.reversed() {
+            downSum += s.down; upSum += s.up
+            coveredFrom = s.start
+            if windowEnd.timeIntervalSince(s.start) >= 1.0 { break }
+        }
+        guard let from = coveredFrom else { return }
+        let span = windowEnd.timeIntervalSince(from)
+        guard span >= 1.0 else { return }
+        peakDown = max(peakDown, downSum / span)
+        peakUp = max(peakUp, upSum / span)
     }
 
     private func delta(_ new: UInt32, _ old: UInt32) -> Double {
@@ -325,12 +361,16 @@ final class NetworkMonitor: ObservableObject {
         wifiDownRate = wifi.down / dt; wifiUpRate = wifi.up / dt
         cellDownRate = cell.down / dt; cellUpRate = cell.up / dt
         vpnDownRate = vpn.down / dt; vpnUpRate = vpn.up / dt
-        // 总网速取物理网卡与 VPN 隧道较大者：开圈X 时流量走隧道、
-        // 物理网卡计数可能为零，只算物理网卡主数字会空着（用户截图
-        // 隧道 1K/s 主数字 --）。取 max 不重复计数，隧道行仍单独显示。
-        downRate = max(wifiDownRate + cellDownRate, vpnDownRate)
-        upRate = max(wifiUpRate + cellUpRate, vpnUpRate)
-        peakDown = max(peakDown, downRate); peakUp = max(peakUp, upRate)
+        // 总网速只算物理网卡 en0+pdp_ip0。隧道流量本来就走在物理
+        // 网卡上，旧版取 max(物理, 隧道) 会把总数字顶成隧道数
+        // （截图总下载=隧道 7.6M/s、蜂窝 3.9M/s），峰值也跟着虚高
+        // （20.7M/s 疑似多隧道叠加）。隧道行保留单独显示供对照，
+        // 不进总数、不进峰值、不进历史曲线。
+        downRate = wifiDownRate + cellDownRate
+        upRate = wifiUpRate + cellUpRate
+        updatePeak(windowStart: t.addingTimeInterval(-dt), windowEnd: t,
+                   downBytes: wifi.down + cell.down,
+                   upBytes: wifi.up + cell.up)
         sessionDown += wifi.down + cell.down
         sessionUp += wifi.up + cell.up
         rollDayIfNeeded()
@@ -342,10 +382,13 @@ final class NetworkMonitor: ObservableObject {
         if historyUp.count > 120 { historyUp.removeFirst(historyUp.count - 120) }
         lastCounters = now; lastTime = t
         saveLastCounters(now)
-        let cats = Set(now.keys.map { Self.category(of: $0) })
+        let counted = ["en0", "pdp_ip0"].filter { now[$0] != nil }
+        let tunnels = now.keys.filter { Self.category(of: $0) == "vpn" }.sorted()
         counterDiag = now.isEmpty
             ? "网卡计数：读不到网卡（LC 里若一直这样，截图发我）"
-            : "网卡计数：正常（\(now.count) 个接口，含 \(cats.sorted().joined(separator: "/"))）· \(isLiveContainer ? "LC 版" : "真装版")"
+            : "网卡计数：正常（总数只算 \(counted.isEmpty ? "无 en0/pdp_ip0" : counted.joined(separator: "+"))"
+              + (tunnels.isEmpty ? "" : "，隧道 \(tunnels.joined(separator: "/")) 单独显示不进总数")
+              + "）· \(isLiveContainer ? "LC 版" : "真装版")"
         if !isLiveContainer { SharedStore.save(SharedSnapshot(downBytesPerSec: downRate, upBytesPerSec: upRate,
             networkName: networkName,
             todayDown: today.wifiDown + today.cellDown,

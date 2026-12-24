@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261221-1649"
+    static let display = "v1.0.20261225-0353"
 }
 
 struct ContentView: View {
@@ -315,7 +315,7 @@ struct ContentView: View {
             row("蜂窝数据", net.cellDownRate, net.cellUpRate)
             if showVPN {
                 row("VPN/代理隧道", net.vpnDownRate, net.vpnUpRate)
-                Text("总网速只算 Wi-Fi+蜂窝，隧道单独显示，避免重复计数。")
+                Text("总网速和峰值只算 Wi-Fi+蜂窝物理网卡，隧道单独显示不进总数，避免重复计数；峰值按至少 1 秒平均。")
                     .font(.caption2).foregroundStyle(.secondary)
             }
         }
