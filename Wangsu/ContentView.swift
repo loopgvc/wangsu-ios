@@ -3,7 +3,7 @@ import UIKit
 
 enum AppVersion {
     // 规则同幻音坊：每次改代码推送，同步更新版本号（北京时间 年月日-时分），显示在设置底部
-    static let display = "v1.0.20261225-0353"
+    static let display = "v1.0.20261225-0538"
 }
 
 struct ContentView: View {
@@ -246,22 +246,9 @@ struct ContentView: View {
             }
             BarChart(down: net.historyDown, up: net.historyUp)
                 .frame(height: 120)
-            // 左上传右下载（全软件统一）；小于 1K/s 数字隐藏不显示 --
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("上传").font(.caption).foregroundStyle(.secondary)
-                    Text(FormatSpeed.speedAlways(net.upRate, mbps: useMbps))
-                        .font(.title3.bold()).foregroundStyle(.orange).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("下载").font(.caption).foregroundStyle(.secondary)
-                    Text(FormatSpeed.speedAlways(net.downRate, mbps: useMbps))
-                        .font(.title3.bold()).foregroundStyle(.cyan).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                }
-            }
+            // Wi-Fi、蜂窝、隧道各显示一行、分开算（kai 2026-12-25 要求），
+            // 不再把三者混成一个总网速大字；每行左上传右下载。
+            interfaceRows
             kv("总使用量（今日）",
                FormatSpeed.bytes(net.today.wifiDown + net.today.wifiUp + net.today.cellDown + net.today.cellUp))
             kv("峰值", "上传 \(FormatSpeed.speedAlways(net.peakUp, mbps: useMbps))  下载 \(FormatSpeed.speedAlways(net.peakDown, mbps: useMbps))")
@@ -310,22 +297,32 @@ struct ContentView: View {
             if let err = net.pip.errorMessage {
                 Text(err).font(.caption).foregroundStyle(.red)
             }
-            Divider()
+            Text("三行分开算：Wi-Fi 只算 en0、蜂窝只算 pdp_ip0、隧道只算 utun 等虚拟口。峰值和今日合计只算 Wi-Fi+蜂窝物理网卡，隧道不进峰值，避免重复计数；峰值按至少 1 秒平均。")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+    /// 三个接口各一行：Wi-Fi / 蜂窝 / 隧道，上下行分开显示
+    private var interfaceRows: some View {
+        VStack(spacing: 8) {
             row("Wi-Fi", net.wifiDownRate, net.wifiUpRate)
-            row("蜂窝数据", net.cellDownRate, net.cellUpRate)
+            row("蜂窝", net.cellDownRate, net.cellUpRate)
             if showVPN {
-                row("VPN/代理隧道", net.vpnDownRate, net.vpnUpRate)
-                Text("总网速和峰值只算 Wi-Fi+蜂窝物理网卡，隧道单独显示不进总数，避免重复计数；峰值按至少 1 秒平均。")
-                    .font(.caption2).foregroundStyle(.secondary)
+                row("隧道", net.vpnDownRate, net.vpnUpRate)
             }
         }
     }
     private func row(_ name: String, _ d: Double, _ u: Double) -> some View {
-        HStack {
-            Text(name)
+        HStack(spacing: 8) {
+            Text(name).frame(width: 52, alignment: .leading)
             Spacer()
-            Text(FormatSpeed.speedAlways(u, mbps: useMbps)).foregroundStyle(.orange).monospacedDigit()
-            Text(FormatSpeed.speedAlways(d, mbps: useMbps)).foregroundStyle(.cyan).monospacedDigit()
+            Text("上传 " + FormatSpeed.speedAlways(u, mbps: useMbps))
+                .foregroundStyle(.orange).monospacedDigit()
+                .frame(width: 118, alignment: .trailing)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text("下载 " + FormatSpeed.speedAlways(d, mbps: useMbps))
+                .foregroundStyle(.cyan).monospacedDigit()
+                .frame(width: 118, alignment: .trailing)
+                .lineLimit(1).minimumScaleFactor(0.7)
         }.font(.subheadline)
     }
 
@@ -516,8 +513,7 @@ struct ContentView: View {
                     Image(systemName: "arrow.clockwise")
                 }
             }.font(.subheadline)
-            kv("上传", FormatSpeed.speedAlways(net.upRate, mbps: useMbps))
-            kv("下载", FormatSpeed.speedAlways(net.downRate, mbps: useMbps))
+            interfaceRows
         }
     }
 
@@ -556,8 +552,7 @@ struct ContentView: View {
                     }
                     card("实时网速", icon: "chart.bar.fill") {
                         BarChart(down: net.historyDown, up: net.historyUp).frame(height: 110)
-                        kv("上传", FormatSpeed.speedAlways(net.upRate, mbps: useMbps))
-                        kv("下载", FormatSpeed.speedAlways(net.downRate, mbps: useMbps))
+                        interfaceRows
                         kv("当前网络", net.networkName)
                     }
                 }.padding()
@@ -670,11 +665,7 @@ struct ContentView: View {
                     }
                     card("实时网速", icon: "chart.bar.fill") {
                         BarChart(down: net.historyDown, up: net.historyUp).frame(height: 110)
-                        row("Wi-Fi", net.wifiDownRate, net.wifiUpRate)
-                        row("蜂窝数据", net.cellDownRate, net.cellUpRate)
-                        if showVPN {
-                            row("VPN/代理隧道", net.vpnDownRate, net.vpnUpRate)
-                        }
+                        interfaceRows
                     }
                 }.padding()
             }
